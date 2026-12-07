@@ -1,16 +1,27 @@
 "use client";
-import { Minus, Plus, Trash, UserCheck } from "lucide-react";
-import { useState } from "react";
+import { Minus, Plus, ScanLine, Trash, UserCheck } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExpenseDTO } from "@/lib/dto";
 import { CATEGORIES, computeSplit, parseAmountToPaise, paiseToInput, type Category, type EngineExpense, type SplitType } from "@/lib/engine";
 import { CATEGORY_LABEL, guessCategory } from "@/lib/labels";
 import { utcToWall, wallToUtcIso } from "@/lib/time";
 import { toEngineMember } from "@/lib/to-engine";
-import { clientId } from "@/lib/client/api";
-import { Avatar, Button, Chip, cx, Field, inputCls, Sheet, Toggle } from "../ui";
+import { api, ClientError, clientId, errorMessage } from "@/lib/client/api";
+import { photoToJpegBase64 } from "@/lib/client/image";
+import { getSession, tokenFor } from "@/lib/client/session";
+import { Avatar, Button, Chip, cx, Field, inputCls, Sheet, Spinner, Toggle } from "../ui";
 import { useT } from "./context";
 import { CATEGORY_ICON } from "./meta";
+
+interface ScanSuggestion {
+  title: string | null;
+  amount: number | null;
+  category: Category | null;
+  date: string | null;
+  time: string | null;
+  currency: string | null;
+}
 
 const REASON: Record<string, string> = {
   not_joined_yet: "hadn't joined yet",
@@ -55,6 +66,58 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   const [notes, setNotes] = useState(base.notes ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState<{ text: string; warn: boolean } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  /** Read a photo of the bill and pre-fill the form. The person checks it before saving. */
+  async function onPhoto(file: File | undefined) {
+    if (!file) return;
+    setScanning(true);
+    setScanNote(null);
+    setErr(null);
+    try {
+      let image: string;
+      try {
+        image = await photoToJpegBase64(file);
+      } catch {
+        throw new Error("That photo couldn't be opened. Try another one.");
+      }
+      const s = await api<ScanSuggestion>(`/api/trips/${t.s.trip.id}/scan`, {
+        body: { image, mime: "image/jpeg" },
+        token: tokenFor(getSession(t.s.trip.id)),
+      });
+      if (s.amount) setAmount(paiseToInput(s.amount));
+      if (s.title) setTitle(s.title);
+      if (s.category) {
+        setCategory(s.category);
+        setCatTouched(true);
+      }
+      let whenText = "";
+      if (s.date) {
+        const time = s.time ?? (when.split("T")[1] || "12:00");
+        setWhen(`${s.date}T${time}`);
+        // Put it at the stop the group was at on that date and time, if any.
+        const at = new Date(wallToUtcIso(`${s.date}T${time}`, t.tz)).getTime();
+        const here = stops.find((x) => x.arriveAt && new Date(x.arriveAt).getTime() <= at && (!x.departAt || at < new Date(x.departAt).getTime()));
+        if (here) setStopId(here.id);
+        whenText = ` · ${new Date(`${s.date}T${time}`).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`;
+      }
+      const parts: string[] = [];
+      if (!s.amount) parts.push("Couldn't find the total, so type the amount.");
+      if (s.currency && s.currency !== t.s.trip.currency) parts.push(`The bill is in ${s.currency} but this trip uses ${t.s.trip.currency}; convert the amount.`);
+      setScanNote(
+        parts.length
+          ? { text: parts.join(" "), warn: true }
+          : { text: `Filled in from the bill: ${t.money(s.amount!)}${whenText}. Check it and pick who shares it.`, warn: false },
+      );
+    } catch (e) {
+      setScanNote({ text: e instanceof ClientError || !(e instanceof Error) ? errorMessage(e) : e.message, warn: true });
+    } finally {
+      setScanning(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   const paise = parseAmountToPaise(amount);
   const occurredAt = when ? wallToUtcIso(when, t.tz) : new Date().toISOString();
@@ -158,6 +221,28 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       }
     >
       <fieldset disabled={readOnly} className="min-w-0 space-y-4 pb-2">
+        {!expense && !readOnly && (
+          <div>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} aria-label="Photo of the bill" />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={scanning}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-brand-200 bg-brand-50/70 py-2.5 text-sm font-semibold text-brand-700 active:bg-brand-100 disabled:opacity-80"
+            >
+              {scanning ? (
+                <>
+                  <Spinner className="size-4" /> Reading the bill…
+                </>
+              ) : (
+                <>
+                  <ScanLine className="size-4" /> Scan a bill to fill this in
+                </>
+              )}
+            </button>
+            {scanNote && <p className={cx("mt-1.5 text-xs", scanNote.warn ? "text-amber-700" : "text-zinc-600")}>{scanNote.text}</p>}
+          </div>
+        )}
         <div className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-brand-500">
           <span className="text-2xl font-semibold text-zinc-400">{t.money(0).replace(/[\d.,\s]/g, "") || "₹"}</span>
           <input

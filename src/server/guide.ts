@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Tx } from "./db";
+import { geminiJson } from "./gemini";
 
 /**
  * Stop guide: places to visit, local food and tips for a stop. Suggestions only: nothing here
@@ -25,10 +26,6 @@ const guideSchema = z.object({
   tips: z.array(z.string().max(300)).max(4),
 });
 
-// Asked in parallel; the first valid answer wins and the rest are cancelled. Gemini often
-// answers 503 "high demand" after a long wait, so one-by-one fallbacks were too slow.
-const MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"];
-const AI_DEADLINE_MS = 9000;
 
 export const placeKey = (name: string) =>
   name
@@ -157,57 +154,26 @@ const GENERIC = (place: string): Guide => ({
 });
 
 async function askGemini(place: string, detail: string | null): Promise<Omit<Guide, "place" | "source"> | null> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
   const prompt =
     `You are a concise Indian travel guide. A group of friends is stopping at "${place}"${detail ? ` (${detail})` : ""}. ` +
     "Return JSON with: summary (1-2 sentences), places (4 must-see places, each with a one-line reason), " +
     "food (4 local dishes or famous eateries, one line each), tips (2 practical tips). Be specific and accurate; " +
     "if you don't know the place, give sensible general suggestions and say so in the summary. No prices.";
-  const body = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: {
-      temperature: 0.4,
-      thinkingConfig: { thinkingLevel: "low" },
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: "OBJECT",
-        properties: {
-          summary: { type: "STRING" },
-          places: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, why: { type: "STRING" } }, required: ["name", "why"] } },
-          food: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, why: { type: "STRING" } }, required: ["name", "why"] } },
-          tips: { type: "ARRAY", items: { type: "STRING" } },
-        },
-        required: ["summary", "places", "food", "tips"],
-      },
+  const item = { type: "OBJECT", properties: { name: { type: "STRING" }, why: { type: "STRING" } }, required: ["name", "why"] };
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      summary: { type: "STRING" },
+      places: { type: "ARRAY", items: item },
+      food: { type: "ARRAY", items: item },
+      tips: { type: "ARRAY", items: { type: "STRING" } },
     },
+    required: ["summary", "places", "food", "tips"],
   };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), AI_DEADLINE_MS);
-  try {
-    return await Promise.any(
-      MODELS.map(async (model) => {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify(body),
-          signal: ctrl.signal,
-        });
-        if (!res.ok) throw new Error(`${model}: ${res.status}`); // overloaded or retired model
-        const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-        const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
-        if (!text) throw new Error(`${model}: empty`);
-        const parsed = guideSchema.safeParse(JSON.parse(text));
-        if (!parsed.success) throw new Error(`${model}: bad shape`);
-        return parsed.data;
-      }),
-    );
-  } catch {
-    return null; // every model failed or the deadline passed: the caller falls back
-  } finally {
-    clearTimeout(timer);
-    ctrl.abort(); // cancel the slower requests
-  }
+  return geminiJson([{ text: prompt }], schema, (raw) => {
+    const parsed = guideSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  });
 }
 
 export async function getGuide(sql: Tx, place: string, detail: string | null): Promise<Guide> {
