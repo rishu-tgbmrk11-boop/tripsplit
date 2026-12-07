@@ -15,6 +15,36 @@ interface Suggestion extends PlaceValue {
 }
 
 /**
+ * Photon ranks by text match, and a map-position bias drags in villages near that point (typing
+ * "Udaipur" offered only places in Madhya Pradesh). So ask for more results with no bias, then
+ * put cities, towns, states and countries first, and among equals places in India first; the
+ * order Photon gave is kept within each group.
+ */
+const TIER: Record<string, number> = {
+  city: 0,
+  town: 0,
+  state: 0,
+  country: 0,
+  island: 0,
+  county: 1,
+  district: 1,
+  administrative: 1,
+  region: 1,
+  municipality: 1,
+  borough: 1,
+  suburb: 1,
+};
+function rank(p: Record<string, string>): number {
+  const tier =
+    p.osm_key === "place" || p.osm_key === "boundary"
+      ? (TIER[p.osm_value] ?? 2)
+      : p.osm_key === "tourism" || p.osm_key === "historic"
+        ? 1
+        : 2;
+  return tier * 2 + (p.countrycode === "IN" || p.country === "India" ? 0 : 1);
+}
+
+/**
  * Place name input with free OpenStreetMap suggestions (Photon). If the lookup fails or is
  * slow, it is just a text box: the trip works the same, only the map has fewer pins.
  */
@@ -42,24 +72,46 @@ export function PlaceInput({
     const ctrl = new AbortController();
     const t = window.setTimeout(async () => {
       try {
-        const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lang=en&lat=22.5&lon=79`, {
-          signal: ctrl.signal,
-        });
+        const res = await fetch(
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=15&lang=en`,
+          {
+            signal: ctrl.signal,
+          },
+        );
         if (!res.ok) return;
         const data = (await res.json()) as {
-          features: { geometry: { coordinates: [number, number] }; properties: Record<string, string> }[];
+          features: {
+            geometry: { coordinates: [number, number] };
+            properties: Record<string, string>;
+          }[];
         };
         const seen = new Set<string>();
         const list: Suggestion[] = [];
-        for (const f of data.features ?? []) {
+        const ranked = (data.features ?? [])
+          .map((f, i) => ({ f, r: rank(f.properties), i }))
+          .sort((a, b) => a.r - b.r || a.i - b.i);
+        for (const { f } of ranked) {
+          if (list.length >= 6) break;
           const p = f.properties;
           const name = p.name ?? p.city ?? p.county;
           if (!name) continue;
-          const detail = [p.city && p.city !== name ? p.city : null, p.state, p.country].filter(Boolean).join(", ");
+          const detail = [
+            p.city && p.city !== name ? p.city : null,
+            p.state,
+            p.country,
+          ]
+            .filter(Boolean)
+            .join(", ");
           const key = `${name}|${detail}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          list.push({ key, name, placeDetail: detail || null, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] });
+          list.push({
+            key,
+            name,
+            placeDetail: detail || null,
+            lon: f.geometry.coordinates[0],
+            lat: f.geometry.coordinates[1],
+          });
         }
         setItems(list);
       } catch {
@@ -84,7 +136,12 @@ export function PlaceInput({
         onChange={(e) => {
           typed.current = true;
           setOpen(true);
-          onChange({ name: e.target.value, lat: null, lon: null, placeDetail: null });
+          onChange({
+            name: e.target.value,
+            lat: null,
+            lon: null,
+            placeDetail: null,
+          });
         }}
         onFocus={() => setOpen(true)}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
@@ -99,13 +156,22 @@ export function PlaceInput({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   typed.current = false;
-                  onChange({ name: s.name, lat: s.lat, lon: s.lon, placeDetail: s.placeDetail });
+                  onChange({
+                    name: s.name,
+                    lat: s.lat,
+                    lon: s.lon,
+                    placeDetail: s.placeDetail,
+                  });
                   setItems([]);
                   setOpen(false);
                 }}
               >
-                <span className="text-sm font-medium text-zinc-800">{s.name}</span>
-                {s.placeDetail && <span className="text-xs text-zinc-500">{s.placeDetail}</span>}
+                <span className="text-sm font-medium text-zinc-800">
+                  {s.name}
+                </span>
+                {s.placeDetail && (
+                  <span className="text-xs text-zinc-500">{s.placeDetail}</span>
+                )}
               </button>
             </li>
           ))}
