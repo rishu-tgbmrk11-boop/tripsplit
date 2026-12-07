@@ -37,6 +37,8 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 
 ### Expenses (PS 4.3)
 - Title, amount, category (stay, food, transport, activities, shopping, other), date and time, who paid (one person), which stop, and who it is split among. The category is guessed from the title ("dinner" means food) until you pick one.
+- **Scan a bill:** take or pick a photo of the receipt and the form fills itself in: title, grand total, category, date and time, and the stop you were at then. You check it and pick who shares it before saving.
+- **Works with no network:** expenses and payments added offline are kept on the phone, shown as "saved on this phone", and synced automatically when the connection is back.
 - Split types: **Equal** (everyone on the trip at that time, or hand-picked people), **Exact amounts** per person (with a live "left to assign" counter and "put the rest on the payer"), and **By shares** (for example 2:1:1).
 - **Late joiner rule:** by default an expense only includes people who were on the trip at the expense's date and time. A live **Who pays what** preview shows every share and names anyone left out and why ("hadn't joined yet", "had left"). Only an **Admin** can tap **Include** to charge them anyway, and the server enforces that. The same applies to people who left early.
 - **Fixed costs** known in advance (hotel, cab, rental, tickets) are entered up front with the exact list of people who must pay, and are tagged so they can be filtered.
@@ -100,7 +102,11 @@ The live script also checks the Section 9 demo numbers: total ₹12,600; Aman pa
 
 ## Extra features
 
-All of these work on the live site.
+All of these work on the live site. The first three are aimed at what actually goes wrong on Indian group trips: bills pile up as paper, the network drops on trains and highways, and chasing friends for money is awkward.
+
+- **Scan a bill.** Photo of a restaurant bill, hotel invoice or ticket → title, grand total, category, date, time and stop filled in. Gemini only *reads* the printed total as text; turning it into paise is done by the same deterministic parser as manual entry, nothing is saved until you confirm, and if AI is down you simply type it. Tested on a sample bill: "Dinner at Pink Peacock Dhaba", ₹1,848, 3 Dec 8:41 pm, food, filed under Jaipur.
+- **Offline-first expense entry.** No signal on the Shatabdi? Add the expense anyway. It is stored on the phone, counted in your balances straight away and marked "saved on this phone"; it syncs by itself when you're back online, in order, and the phone-made id means it can never be saved twice. Payments marked as paid work the same way.
+- **WhatsApp reminders.** Every settle-up payment has "Remind Karan on WhatsApp" with the amount, the payee's UPI ID and a link back to the trip, so nobody has to type the awkward message.
 
 - **Pre-filled demo with an "act as" switcher:** a private copy of the Section 9 Rajasthan trip per visitor, switchable between all four people.
 - **Route map:** OpenStreetMap with numbered stops and a line per journey, styled by travel mode.
@@ -116,7 +122,7 @@ All of these work on the live site.
 - **Split by shares** (2:1:1) on top of equal and exact.
 - **Expense filters:** all, involving me, fixed costs; expenses grouped by trip day with a "Day X of Y" header.
 - **Category guessed from the title.**
-- **Offline banner** and safe retries (idempotent adds, 409 recovery).
+- **Safe retries** (idempotent adds, automatic reload on 409 conflicts).
 - **Close and reopen** the trip.
 
 ## Tech stack
@@ -131,8 +137,8 @@ Project layout:
 
 ```
 src/lib/engine/     money engine: splits, balances, settlement, analysis (pure, tested)
-src/server/         database access, auth, write operations, demo seed, stop guide
-src/app/api/        HTTP routes: trips, join, ops, guide, demo, health
+src/server/         database access, auth, write operations, demo seed, stop guide, bill scan
+src/app/api/        HTTP routes: trips, join, ops, guide, scan, demo, health
 src/components/     UI: home, join, trip tabs (route, expenses, people, balances)
 db/schema.sql       idempotent schema
 tests/              database integration tests
@@ -179,7 +185,7 @@ See `.env.example`. No key is committed.
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | Postgres connection string (Neon pooled URL in production). |
-| `GEMINI_API_KEY` | No | Enables AI suggestions in the stop guide. Without it the built-in guide is used. |
+| `GEMINI_API_KEY` | No | Enables AI suggestions in the stop guide and bill scanning. Without it the built-in guide is used and bills are typed in by hand. |
 | `VERCEL_TOKEN` | No | Only for deploying from the CLI. |
 | `TEST_DATABASE_URL` | No | Database for integration tests. |
 
@@ -193,7 +199,8 @@ The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ES
 - **Sync is polling every 3 seconds**, not websockets. It is cheap and survives serverless cold starts, but changes take up to 3 seconds to appear.
 - **One currency per trip.** Expenses in other currencies need converting by hand.
 - **Travel times and CO₂ are estimates** from straight-line distance with a per-mode road factor and average speed, not live routing or timetables.
-- **The AI guide depends on Gemini's free tier**, which is often overloaded; the built-in guide covers Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Agra and Goa, and other places get general tips when AI is unavailable.
+- **The AI guide and bill scanning depend on Gemini's free tier**, which is often overloaded. The built-in guide covers Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Agra and Goa, and other places get general tips; if a bill can't be read, you type it in.
+- **Offline mode needs the trip to be open already.** There is no installable offline app shell (service worker), so a phone that loads the page with no network sees the browser's offline page. Only adding expenses and recording payments work offline; editing and route changes need a connection.
 - **Provably minimal settlement up to 18 people** with non-zero balances; larger groups get a greedy plan with at most n - 1 payments.
 - Demo copies are deleted after 3 days without changes.
 

@@ -51,6 +51,14 @@ Short notes on the choices that shaped TripSplit, why they were made, and what t
 - **Decision:** Neon Postgres (pooled URL) and Vercel functions both in Singapore (`sin1`).
 - **Why:** closest free-tier region to India; keeping the function next to the database keeps each locked transaction short.
 
-## 12. Tests at three levels
+## 12. Bill scanning: the model reads, code converts, the person confirms
+- **Decision:** the photo is shrunk on the phone (max 1600 px JPEG, a few hundred KB), sent to `/api/trips/:id/scan`, and Gemini returns the printed grand total *as text* plus title, category, date and time. The server converts the total with `parseAmountToPaise`, the same parser as typed amounts. The result only pre-fills the form; nothing is saved until the person taps Add.
+- **Why:** paper bills are the biggest source of "I'll add it later" on Indian trips, and the PS forbids an LLM from calculating money. Copying a printed number is extraction, not calculation, and the person still sees and confirms it, with the late-joiner preview right below.
+
+## 13. Offline outbox for adds
+- **Decision:** when the phone is offline, `expense.add` and `transfer.add` are stored in a localStorage outbox, merged into the screen as "saved on this phone", and sent in order when the connection returns. Other operations still need a connection.
+- **Why:** trains, highways and hill towns lose signal exactly when people are paying for things. Adds are safe to replay because their ids are made on the phone and the server ignores a repeat; edits and route changes are not queued because replaying them later could overwrite someone else's newer change (they would just get a 409).
+
+## 14. Tests at three levels
 - **Decision:** engine unit and property tests (fast-check), database integration tests against real Postgres (local Docker and Neon), and a black-box script that runs every Section 5 case against the live URL.
 - **Why:** evaluators run hidden Section 5 tests on the live site, so the live check is the one that matters most. The DB tests caught a real bug: postgres.js JSON-encoded jsonb parameters twice, which silently broke "some people" and exact splits until it was fixed with `::text::jsonb`.

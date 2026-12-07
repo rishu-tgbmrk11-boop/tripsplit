@@ -21,6 +21,8 @@ Shows a multi-stop trip, a late joiner, expenses and the final settlement, using
 - **Do:** go to **Expenses**. Point at "Neha not charged (joined later)" on the Day 2 dinner, and the scooter rental split 4 ways.
 - **Do:** tap **+ Expense**, type 1800, "Amber Fort tickets", set the date to Day 2. Show the **Who pays what** preview: Aman, Riya, Karan ₹600 each, "Neha isn't charged: hadn't joined yet", and the admin-only **Include** button. Close without saving (or save it).
 
+- **Optional (10 s), if you have a bill photo on the phone:** tap **Scan a bill to fill this in** instead of typing; title, total, date and stop fill in from the photo.
+
 ### 1:05 to 1:20 · Two phones, same trip
 - **Do:** tap the person switcher at the top right, switch to **Neha**.
 - **Say:** "This is Neha's phone. Her balance is only her share of the scooters, ₹300. Tap her name and **Why this balance?** lists exactly which expenses she was and wasn't charged for."
