@@ -347,10 +347,10 @@ function Analysis() {
       <Card className="mt-3 p-4">
         <p className="text-sm font-semibold">By category</p>
         <div className="flex items-center gap-2">
-          <div className="h-40 w-40 shrink-0">
+          <div className="size-32 shrink-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={cats} dataKey="value" nameKey="name" innerRadius={42} outerRadius={70} paddingAngle={2} stroke="none">
+                <Pie data={cats} dataKey="value" nameKey="name" innerRadius={34} outerRadius={58} paddingAngle={2} stroke="none">
                   {cats.map((c) => (
                     <Cell key={c.name} fill={c.color} />
                   ))}
@@ -359,11 +359,11 @@ function Analysis() {
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <ul className="flex-1 space-y-1.5 text-xs">
+          <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
             {cats.map((c) => (
-              <li key={c.name} className="flex items-center gap-2">
-                <span className="size-2.5 rounded-full" style={{ background: c.color }} />
-                <span className="flex-1 text-zinc-700">{c.name}</span>
+              <li key={c.name} className="flex items-center gap-1.5">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.color }} />
+                <span className="min-w-0 flex-1 truncate text-zinc-700">{c.name}</span>
                 <span className="font-semibold tabular">{t.money(c.value)}</span>
                 <span className="w-8 text-right text-zinc-400 tabular">{Math.round((c.value / a.total) * 100)}%</span>
               </li>

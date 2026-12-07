@@ -1,36 +1,200 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TripSplit
 
-## Getting Started
+**Plan the route together, split the costs fairly, settle up in the fewest payments.**
 
-First, run the development server:
+TripSplit is a mobile-first web app for group trips. Everyone in the group opens the same trip from an invite link, plans a multi-stop route with a travel mode for every journey, adds expenses as they happen, and always sees who owes whom. People can join late or leave early and are only charged for what happened while they were on the trip. At the end, the app shows a full cost analysis with charts and a settlement plan with the minimum number of payments, each one payable by UPI in two taps.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Live app:** https://tripsplit-gilt.vercel.app
+- **Pre-filled demo:** open the live app and tap **Open the Rajasthan demo trip**. It builds a private copy of the PS Section 9 scenario in a second or two, and the header lets you switch between Aman, Riya, Karan and Neha to see the trip from each person's phone.
+- Built solo for GDG IIT Patna x Hack2Skill (7 to 8 Dec 2026).
+
+| Home | Route | Late joiner preview | Expenses |
+|---|---|---|---|
+| ![Home](docs/screenshots/1-home.jpg) | ![Route](docs/screenshots/2-route.jpg) | ![Expense sheet](docs/screenshots/3-expense-late-joiner.jpg) | ![Expenses](docs/screenshots/4-expenses.jpg) |
+
+| Settle up | Analysis | People and invite | Stop guide |
+|---|---|---|---|
+| ![Settle](docs/screenshots/5-settle.jpg) | ![Analysis](docs/screenshots/6-analysis.jpg) | ![People](docs/screenshots/7-people.jpg) | ![Guide](docs/screenshots/8-guide.jpg) |
+
+---
+
+## Features
+
+### Trip and group (PS 4.1)
+- Create a trip with a name, origin, destination, start and end dates and a base currency (INR, USD, EUR and more). The creator becomes the **Trip Admin**.
+- Invite with a **link, a 6-character join code or a QR code**, with one-tap Copy, WhatsApp and native Share. Admins can reset the code, which kills old links.
+- Anyone can **join an ongoing trip at any time**; the server records the exact join time. Admins can also add someone by name (from the start, or joining at a given time) and that person later claims the name from the invite link.
+- People can be **marked as left** from a given time (by themselves or an admin) and are not charged for anything after it. They can be put back on the trip later.
+- Two roles: **Admin** (members, roles, join times, trip settings, close/reopen, include people in earlier expenses) and **Member**. The last admin cannot demote themselves.
+- **Everyone sees the same data.** The app polls a cheap revision number every 3 seconds while the tab is visible and reloads only when something changed, so edits from other phones show up within a few seconds without a refresh.
+
+### Route with multiple stops (PS 4.2)
+- Origin, destination and **any number of stops in between**. Add a stop anywhere (the **+ Stop** button sits on every journey), edit it, move it earlier or later, or remove it (with Undo).
+- **A travel mode for every journey between two consecutive stops**: car/cab, bus, train, flight, bike/two-wheeler, walking. Each journey can use a different mode.
+- Each stop has planned arrival and departure date/time, length of stay (shown automatically) and notes. Place names autocomplete from OpenStreetMap (Photon), and free text still works if the lookup is down.
+- Inserting a stop splits the journey in two and both new journeys inherit the old mode; removing it brings the original journey back.
+- The route is shared: every change is versioned, logged in the activity feed and visible to everyone.
+
+### Expenses (PS 4.3)
+- Title, amount, category (stay, food, transport, activities, shopping, other), date and time, who paid (one person), which stop, and who it is split among. The category is guessed from the title ("dinner" means food) until you pick one.
+- Split types: **Equal** (everyone on the trip at that time, or hand-picked people), **Exact amounts** per person (with a live "left to assign" counter and "put the rest on the payer"), and **By shares** (for example 2:1:1).
+- **Late joiner rule:** by default an expense only includes people who were on the trip at the expense's date and time. A live **Who pays what** preview shows every share and names anyone left out and why ("hadn't joined yet", "had left"). Only an **Admin** can tap **Include** to charge them anyway, and the server enforces that. The same applies to people who left early.
+- **Fixed costs** known in advance (hotel, cab, rental, tickets) are entered up front with the exact list of people who must pay, and are tagged so they can be filtered.
+- **Rounding always adds up exactly** (see below).
+
+### Live balances (PS 4.4)
+- Every screen shows your running net balance, and the Balances tab shows everyone's (green gets money back, red owes; always sums to zero).
+- Tap any person for **Why this balance?**: a line-by-line ledger of what they paid, their share of each expense and payments made, so nobody has to trust a black box.
+
+### End-of-trip analysis and settlement (PS 4.5)
+- The admin closes the trip (and can reopen it). Closed trips are read-only.
+- Total trip cost, cost per day and per person, and each person's paid vs consumed (bar chart plus table).
+- Category breakdown (donut chart) and day-by-day spending (stacked bars by category), plus the biggest expense.
+- **Settlement plan with the minimum number of payments**, for example "3 payments settle everything, instead of 7 if everyone paid back each payer".
+- Each payment has a **Settle** button: it opens a UPI deep link (`upi://pay`, pre-filled with payee, amount and note) and a QR code, then records the payment as paid by UPI or cash, which updates everyone's balance. Payments can be undone.
+
+---
+
+## How the late-joiner logic works
+
+All money logic is plain deterministic TypeScript in `src/lib/engine` (no LLM anywhere near it), shared by the server and the live previews in the UI.
+
+1. Every member has `joinedAt` (null means "on the trip from the start") and `leftAt` (null means still on the trip). A member is on the trip at instant `t` when `joinedAt <= t < leftAt`.
+2. For each expense the engine takes its **eligibility time**: the expense's date and time, or the trip start if it was booked before the trip began (so an advance hotel booking counts as a start-of-trip cost and not as something nobody was around for).
+3. **Equal split, "everyone":** the candidates are all members; anyone not on the trip at the eligibility time is dropped and reported with a reason. **Equal split, picked people** and **shares:** the same filter applies, so even hand-picking a late joiner doesn't charge them.
+4. **Explicit inclusion:** an expense carries an `includeOverride` list. People on it are charged even if they weren't on the trip. The server only lets an admin add someone to that list (members get a 403), and typing an exact amount for someone counts as explicit inclusion, so that is admin-only too.
+5. Leaving early is the mirror image: `leftAt` is exclusive, so expenses at or after the exit time skip that person. The server refuses an exit time that would leave an existing expense with nobody to pay for it.
+
+In the demo, Neha joins on Day 4 at 10:30. She is not charged for the Jaipur hotel or the Day 2 dinner, pays a quarter of the Day 4 scooters (₹300), and the expense list says "Neha not charged (joined later)" on the dinner.
+
+## How rounding and settlement work
+
+**Rounding.** Amounts are stored as integer paise (no floats anywhere). An equal split gives everyone `floor(amount / n)` and hands out the leftover paise one each, to the payer first and then in join order, so the payer absorbs the odd paisa and nobody owes the payer an extra paisa because of rounding. Shares use the largest-remainder method. Exact splits must add up to the total exactly or they are rejected. ₹100 split three ways is 33.34 + 33.33 + 33.33 with the payer taking 33.34.
+
+**Balances.** For each person: `net = paid - consumed + payments sent - payments received`. The sum of all nets is always zero (checked by property-based tests).
+
+**Settlement.** The engine works on net balances, not on individual debts, so circular debts (A owes B, B owes C, C owes A) cancel out to zero payments automatically. To minimise the number of payments:
+
+- With `n` people who owe or are owed, any plan needs at least `n - g` payments, where `g` is the largest number of groups the people can be split into so that each group's balances add up to zero. Each group settles internally with `size - 1` payments.
+- For up to 18 such people the engine finds `g` exactly with a bitmask dynamic programme over subsets (2^n states, a few milliseconds), then settles each group greedily (biggest debtor pays biggest creditor). That plan is provably the minimum.
+- Above 18 people it falls back to greedy, which needs at most `n - 1` payments.
+- Ties are broken by join order, so every phone shows the same plan.
+
+## Edge cases (PS Section 5) and how they were verified
+
+Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The last live run passed 10/10.
+
+| Scenario | What TripSplit does | Verified by |
+|---|---|---|
+| Person joins mid-trip | Join time recorded by the server. Earlier expenses skip them; only an admin can include them explicitly (member attempt gets 403). | Engine tests, DB tests, live script |
+| Person leaves early | `leftAt` is exclusive; later expenses skip them. Exits that would orphan an expense are refused. | Engine tests, DB tests, live script |
+| Expense split among only some people | Only the picked people get a share; everyone else's balance is untouched. | Engine tests, DB tests, live script |
+| Same person pays and is in the split | Their share is netted against what they paid, so they never owe themselves (₹100 among 3 paid by A: A is +66.66, not +100). | Engine tests, DB tests, live script |
+| Amounts that don't divide evenly | Integer paise, payer-first remainder: ₹100/3 = 33.34 + 33.33 + 33.33; ₹0.01/3 = 0.01 + 0 + 0. Shares always sum to the total. | Property tests (random amounts), DB tests, live script |
+| Circular debts (A→B→C→A) | Net balances cancel; the plan has 0 payments. Uneven cycles shrink to the minimum. | Engine tests, DB tests, live script |
+| Two people editing at the same time | Every write locks the trip row in a transaction and checks the record's `version`. The second stale edit gets a 409 and the app reloads the latest data and says so; nothing is half-written. Adds use client-generated ids, so a double-tap or retry is saved once. | DB tests (parallel updates: one 200, one 409; 20 parallel adds all saved), live script |
+| New stop added between two stops | Stops are ordered by fractional-index keys under the trip lock; the old journey splits in two and keeps its mode. Every phone gets the same order. | DB tests (concurrent inserts), live script |
+| Travel mode changed between two stops | Mode is stored per journey (from-stop, to-stop), versioned; only that journey changes, and a stale change gets a 409. | DB tests, live script |
+
+The live script also checks the Section 9 demo numbers: total ₹12,600; Aman paid ₹9,000 and consumed ₹4,100; Neha consumed ₹300; plan Karan → Aman ₹2,900, Riya → Aman ₹1,700, Neha → Aman ₹300.
+
+## Extra features
+
+All of these work on the live site.
+
+- **Pre-filled demo with an "act as" switcher:** a private copy of the Section 9 Rajasthan trip per visitor, switchable between all four people.
+- **Route map:** OpenStreetMap with numbered stops and a line per journey, styled by travel mode.
+- **Travel estimates:** distance, travel time and CO₂ for every journey, and route totals.
+- **AI stop guide:** "Places & local food" on every stop, from Google Gemini (several models asked in parallel, results cached per place). If Gemini is slow, rate-limited or down, a built-in guide for popular Indian destinations or general tips is shown instead, so the feature never breaks the app. Suggestions only: AI never touches money.
+- **UPI settle-up:** `upi://pay` deep link and QR per payment, then mark as paid by UPI or cash.
+- **Copy the settlement for WhatsApp** in one tap.
+- **Invite QR code**, WhatsApp and native share.
+- **Why this balance?** ledger for every person.
+- **Group budget** with a progress bar.
+- **Activity feed** of who changed what.
+- **Undo** for deleted stops, expenses and payments.
+- **Split by shares** (2:1:1) on top of equal and exact.
+- **Expense filters:** all, involving me, fixed costs; expenses grouped by trip day with a "Day X of Y" header.
+- **Category guessed from the title.**
+- **Offline banner** and safe retries (idempotent adds, 409 recovery).
+- **Close and reopen** the trip.
+
+## Tech stack
+
+- **Next.js 16 (App Router) + React 19 + TypeScript**, Tailwind CSS v4, lucide-react icons, sonner toasts, recharts charts, react-leaflet with OpenStreetMap tiles, qrcode.
+- **PostgreSQL** via postgres.js: Neon (Singapore) in production, Docker locally. zod validates every request.
+- **Vercel**, Singapore region (`sin1`), next to the database.
+- **Google Gemini API** (optional) for the stop guide; Photon (Komoot) for place search.
+- **Vitest + fast-check** for unit, property and database tests; tsx for scripts.
+
+Project layout:
+
+```
+src/lib/engine/     money engine: splits, balances, settlement, analysis (pure, tested)
+src/server/         database access, auth, write operations, demo seed, stop guide
+src/app/api/        HTTP routes: trips, join, ops, guide, demo, health
+src/components/     UI: home, join, trip tabs (route, expenses, people, balances)
+db/schema.sql       idempotent schema
+tests/              database integration tests
+scripts/            migrate.mts, verify-live.ts
+docs/               decisions log, demo script, screenshots
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Requirements: Node.js 20+ and Docker (for a local Postgres) or any Postgres 14+.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+git clone <this repo>
+cd tripsplit
+npm install
 
-## Learn More
+# local database
+docker run -d --name tripsplit-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tripsplit -p 54329:5432 postgres:16-alpine
 
-To learn more about Next.js, take a look at the following resources:
+# environment
+cp .env.example .env.development.local   # local dev
+npm run db:migrate                       # creates tables (safe to re-run)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+npm run dev                              # http://localhost:3000
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Tests:
 
-## Deploy on Vercel
+```bash
+npm test               # engine unit + property tests, and DB integration tests
+npm run typecheck
+npm run lint
+npm run verify:live -- https://tripsplit-gilt.vercel.app   # black-box check of every Section 5 case
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The DB tests use `TEST_DATABASE_URL` if set, otherwise `DATABASE_URL` from `.env.development.local`. They never read `.env.local`, so they can't touch production.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Deploy: create a Neon database, put its pooled connection string in `.env.local`, run `npm run db:migrate` against it, set `DATABASE_URL` (and optionally `GEMINI_API_KEY`) in the Vercel project, then `npx vercel deploy --prod`.
+
+## Environment variables
+
+See `.env.example`. No key is committed.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | Postgres connection string (Neon pooled URL in production). |
+| `GEMINI_API_KEY` | No | Enables AI suggestions in the stop guide. Without it the built-in guide is used. |
+| `VERCEL_TOKEN` | No | Only for deploying from the CLI. |
+| `TEST_DATABASE_URL` | No | Database for integration tests. |
+
+## Declared libraries and boilerplate
+
+The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ESLint). Everything else was written during the event. Open-source libraries used: next, react, react-dom, tailwindcss, postgres (postgres.js), zod, recharts, leaflet, react-leaflet, lucide-react, sonner, qrcode, nanoid, fractional-indexing, server-only, vitest, fast-check, tsx, eslint. External services: Neon, Vercel, OpenStreetMap tiles, Photon geocoding, Google Gemini API.
+
+## Known limitations
+
+- **No passwords.** Identity is a device token saved in the browser when you create or join a trip. Clearing site data or switching phones means joining again (a new name), unless an admin added you by name and you haven't claimed it yet.
+- **Sync is polling every 3 seconds**, not websockets. It is cheap and survives serverless cold starts, but changes take up to 3 seconds to appear.
+- **One currency per trip.** Expenses in other currencies need converting by hand.
+- **Travel times and CO₂ are estimates** from straight-line distance with a per-mode road factor and average speed, not live routing or timetables.
+- **The AI guide depends on Gemini's free tier**, which is often overloaded; the built-in guide covers Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Agra and Goa, and other places get general tips when AI is unavailable.
+- **Provably minimal settlement up to 18 people** with non-zero balances; larger groups get a greedy plan with at most n - 1 payments.
+- Demo copies are deleted after 3 days without changes.
+
+More detail on the design choices is in [docs/DECISIONS.md](docs/DECISIONS.md), and a 2-minute walkthrough is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).

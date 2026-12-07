@@ -19,13 +19,16 @@ export interface Guide {
 }
 
 const guideSchema = z.object({
-  summary: z.string().min(1).max(400),
-  places: z.array(z.object({ name: z.string().min(1).max(80), why: z.string().max(200) })).min(1).max(6),
-  food: z.array(z.object({ name: z.string().min(1).max(80), why: z.string().max(200) })).min(1).max(6),
-  tips: z.array(z.string().max(220)).max(4),
+  summary: z.string().min(1).max(600),
+  places: z.array(z.object({ name: z.string().min(1).max(80), why: z.string().max(300) })).min(1).max(6),
+  food: z.array(z.object({ name: z.string().min(1).max(80), why: z.string().max(300) })).min(1).max(6),
+  tips: z.array(z.string().max(300)).max(4),
 });
 
-const MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash"];
+// Asked in parallel; the first valid answer wins and the rest are cancelled. Gemini often
+// answers 503 "high demand" after a long wait, so one-by-one fallbacks were too slow.
+const MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"];
+const AI_DEADLINE_MS = 9000;
 
 export const placeKey = (name: string) =>
   name
@@ -165,6 +168,7 @@ async function askGemini(place: string, detail: string | null): Promise<Omit<Gui
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.4,
+      thinkingConfig: { thinkingLevel: "low" },
       responseMimeType: "application/json",
       responseSchema: {
         type: "OBJECT",
@@ -178,28 +182,32 @@ async function askGemini(place: string, detail: string | null): Promise<Omit<Gui
       },
     },
   };
-  const deadline = Date.now() + 10000;
-  for (const model of MODELS) {
-    const left = deadline - Date.now();
-    if (left < 1500) break;
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(Math.min(8000, left)),
-      });
-      if (!res.ok) continue; // overloaded / retired model: try the next one
-      const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
-      const parsed = guideSchema.safeParse(JSON.parse(text));
-      if (parsed.success) return parsed.data;
-    } catch {
-      /* timeout / network: try the next model */
-    }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AI_DEADLINE_MS);
+  try {
+    return await Promise.any(
+      MODELS.map(async (model) => {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`${model}: ${res.status}`); // overloaded or retired model
+        const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+        const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
+        if (!text) throw new Error(`${model}: empty`);
+        const parsed = guideSchema.safeParse(JSON.parse(text));
+        if (!parsed.success) throw new Error(`${model}: bad shape`);
+        return parsed.data;
+      }),
+    );
+  } catch {
+    return null; // every model failed or the deadline passed: the caller falls back
+  } finally {
+    clearTimeout(timer);
+    ctrl.abort(); // cancel the slower requests
   }
-  return null;
 }
 
 export async function getGuide(sql: Tx, place: string, detail: string | null): Promise<Guide> {

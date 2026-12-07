@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- black-box test script: API responses are loosely typed JSON */
 /**
  * Black-box check of every PS Section 5 edge case (and the Section 9 sample) against a running
  * deployment, over plain HTTP, the same way an evaluator's browser talks to it.
