@@ -9,7 +9,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "db:migrate": "tsx scripts/migrate.mts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:live": "tsx scripts/verify-live.ts",
+    "test:db": "vitest run tests"
   },
   "dependencies": {
     "fractional-indexing": "^4.0.0",
