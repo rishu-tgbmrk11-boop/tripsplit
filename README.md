@@ -7,6 +7,7 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 - **Live app:** https://tripsplit-gilt.vercel.app
 - **Code:** https://github.com/rishu-tgbmrk11-boop/tripsplit
 - **Pre-filled demo:** open the live app and tap **Open the Rajasthan demo trip**. It builds a private copy of the PS Section 9 scenario in a second or two, and the header lets you switch between Aman, Riya, Karan and Neha to see the trip from each person's phone.
+- **Demo video (87 s):** [docs/demo/tripsplit-demo.mp4](docs/demo/tripsplit-demo.mp4), two phones side by side on the live site: route and live mode change, the late joiner, a dollar expense, Neha's "Why this balance?", closing the trip and settling up. Recorded by `scripts/record-demo.ts`.
 - Built solo for GDG IIT Patna x Hack2Skill (7 to 8 Dec 2026).
 
 | Home | Route | Late joiner preview | Expenses |
@@ -157,7 +158,7 @@ src/app/api/        HTTP routes: trips, join, ops, guide, scan, demo, health
 src/components/     UI: home, join, trip tabs (route, expenses, people, balances)
 db/schema.sql       idempotent schema
 tests/              database integration tests
-scripts/            migrate.mts, verify-live.ts (API checks), e2e-ui.ts (four-phone browser test)
+scripts/            migrate.mts, verify-live.ts (API checks), e2e-ui.ts (four-phone browser test), record-demo.ts (demo video)
 docs/               decisions log, demo script, screenshots
 ```
 
@@ -220,4 +221,4 @@ The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ES
 - **Provably minimal settlement up to 18 people** with non-zero balances; larger groups get a greedy plan with at most n - 1 payments.
 - Demo copies are deleted after 3 days without changes.
 
-More detail on the design choices is in [docs/DECISIONS.md](docs/DECISIONS.md), and a 2-minute walkthrough is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+More detail on the design choices is in [docs/DECISIONS.md](docs/DECISIONS.md), a 2-minute walkthrough to present live is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md), and the recorded demo is [docs/demo/tripsplit-demo.mp4](docs/demo/tripsplit-demo.mp4).
