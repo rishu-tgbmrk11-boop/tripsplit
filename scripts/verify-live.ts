@@ -260,6 +260,154 @@ async function main() {
     return `route ${s.stops.map((x) => x.name).join(" → ")}; total ₹12,600; Neha's share ₹300; ${plan.join("; ")}`;
   });
 
+  // ---- Section 4 core requirements -------------------------------------------------------
+
+  await check("4.1 Create a trip with name, origin, destination, dates and base currency", async () => {
+    const today = utcToDate(new Date(), TZ);
+    const r = await call("/api/trips", {
+      name: `verify-live currency ${new Date().toISOString()}`,
+      origin: { name: "Mumbai" },
+      destination: { name: "Goa" },
+      startDate: today,
+      endDate: addDays(today, 4),
+      currency: "USD",
+      yourName: "Ishaan",
+    });
+    assert(r.status === 201, `create -> ${r.status}`);
+    const s = await snap(r.data.tripId, r.data.token);
+    assert(s.trip.currency === "USD" && s.trip.startDate === today && s.trip.endDate === addDays(today, 4), "trip fields not saved");
+    assert(s.stops.map((x) => x.name).join(">") === "Mumbai>Goa", "origin/destination not saved");
+    assert(s.me.role === "admin", "creator should be admin");
+    const bad = await call("/api/trips", { name: "x", origin: { name: "A" }, destination: { name: "B" }, startDate: today, endDate: addDays(today, -1), yourName: "Z" });
+    assert(bad.status === 400, `end before start should be 400, got ${bad.status}`);
+    return `Mumbai → Goa, ${today} to ${addDays(today, 4)}, USD, creator is admin; end-before-start refused (400)`;
+  });
+
+  await check("4.1 Invite by code or link, join any time, two roles (admin and member)", async () => {
+    const t = await newTrip();
+    const preview = await call(`/api/join/${t.code}`);
+    assert(preview.status === 200, `invite preview -> ${preview.status}`);
+    const sloppy = `${t.code.slice(0, 3).toLowerCase()} ${t.code.slice(3).toLowerCase()}`;
+    const j = await call(`/api/join/${encodeURIComponent(sloppy)}`, { name: "Riya" });
+    assert(j.status === 201, `join with lower-case, spaced code -> ${j.status}`);
+    const riya = j.data.token as string;
+    const s = await snap(t.tripId, riya);
+    assert(s.me.role === "member", "joiner should be a member");
+    const deny = await op(t.tripId, riya, { op: "trip.update", version: s.trip.version, name: "Hijacked" });
+    const deny2 = await op(t.tripId, riya, { op: "member.update", memberId: t.admin.id, role: "member" });
+    assert(deny.status === 403 && deny2.status === 403, `member doing admin things -> ${deny.status}/${deny2.status}`);
+    await must(t.tripId, t.admin.token, { op: "trip.rotateInvite" });
+    const old = await call(`/api/join/${t.code}`, { name: "Late" });
+    assert(old.status === 404, `old code after reset -> ${old.status}`);
+    return `preview 200; "${sloppy}" joins as member; member can't edit trip settings or roles (403/403); reset code kills old link (404)`;
+  });
+
+  await check("4.1 Changes by one person are visible to others (revision polling)", async () => {
+    const t = await newTrip();
+    const j = await call(`/api/join/${t.code}`, { name: "Riya" });
+    const s0 = await snap(t.tripId, j.data.token);
+    const quiet = await call(`/api/trips/${t.tripId}?since=${s0.trip.rev}`, undefined, j.data.token);
+    assert(quiet.data?.unchanged === true, "unchanged poll should be cheap");
+    const e = exp("Petrol", 250000, t.admin.id, new Date().toISOString());
+    await must(t.tripId, t.admin.token, e);
+    const next = await call<Snapshot>(`/api/trips/${t.tripId}?since=${s0.trip.rev}`, undefined, j.data.token);
+    assert(next.data.trip?.rev > s0.trip.rev && next.data.expenses.some((x) => x.id === e.id), "Riya didn't get Aman's expense");
+    return `Riya's poll: "unchanged" until Aman adds an expense, then rev ${s0.trip.rev} → ${next.data.trip.rev} with the new expense`;
+  });
+
+  await check("4.2 Stops: add, edit (arrival, departure, stay, notes), reorder, remove; every travel mode", async () => {
+    const t = await newTrip();
+    const [delhi, udaipur] = (await snap(t.tripId, t.admin.token)).stops;
+    const jaipur = rid("s");
+    const agra = rid("s");
+    await must(t.tripId, t.admin.token, { op: "stop.add", id: jaipur, place: { name: "Jaipur" }, afterStopId: delhi.id });
+    await must(t.tripId, t.admin.token, { op: "stop.add", id: agra, place: { name: "Agra" }, afterStopId: jaipur });
+    let s = await snap(t.tripId, t.admin.token);
+    const jp = s.stops.find((x) => x.id === jaipur)!;
+    const arrive = at(t.start, 1, "11:00");
+    const depart = at(t.start, 3, "09:00");
+    await must(t.tripId, t.admin.token, { op: "stop.update", stopId: jaipur, version: jp.version, arriveAt: arrive, departAt: depart, notes: "Hotel near Hawa Mahal" });
+    await must(t.tripId, t.admin.token, { op: "stop.move", stopId: agra, afterStopId: delhi.id }); // Agra before Jaipur
+    s = await snap(t.tripId, t.admin.token);
+    const order1 = s.stops.map((x) => x.name).join(" → ");
+    assert(order1 === "Delhi → Agra → Jaipur → Udaipur", `reorder: ${order1}`);
+    const jp2 = s.stops.find((x) => x.id === jaipur)!;
+    assert(jp2.notes === "Hotel near Hawa Mahal" && new Date(jp2.arriveAt!).getTime() === new Date(arrive).getTime() && jp2.departAt, "stop details not saved");
+    const modes = ["car", "bus", "train", "flight", "bike", "walk"];
+    const legs = [
+      [delhi.id, agra],
+      [agra, jaipur],
+      [jaipur, udaipur.id],
+    ];
+    for (const [i, m] of modes.entries()) {
+      const [from, to] = legs[i % 3];
+      // A journey created by a move has no row until someone picks a mode (the UI shows the default).
+      const cur = (await snap(t.tripId, t.admin.token)).legs.find((l) => l.fromStopId === from && l.toStopId === to);
+      await must(t.tripId, t.admin.token, { op: "leg.set", fromStopId: from, toStopId: to, mode: m, version: cur?.version });
+      const saved = (await snap(t.tripId, t.admin.token)).legs.find((l) => l.fromStopId === from && l.toStopId === to)?.mode;
+      assert(saved === m, `mode ${m} not saved (got ${saved})`);
+    }
+    await must(t.tripId, t.admin.token, { op: "stop.delete", stopId: agra });
+    s = await snap(t.tripId, t.admin.token);
+    const order2 = s.stops.map((x) => x.name).join(" → ");
+    assert(order2 === "Delhi → Jaipur → Udaipur", `after remove: ${order2}`);
+    const stayH = (new Date(depart).getTime() - new Date(arrive).getTime()) / 3600000;
+    return `reordered to ${order1}; Jaipur in/out saved (${stayH} h stay) with notes; all 6 modes accepted; Agra removed → ${order2}`;
+  });
+
+  await check("4.3 Expense fields, exact amounts, and fixed costs with the people who pay", async () => {
+    const t = await newTrip();
+    const ids = [t.admin.id];
+    for (const nm of ["Riya", "Karan"]) ids.push((await must(t.tripId, t.admin.token, { op: "member.add", name: nm })).result.memberId);
+    const exact = exp("Shopping at Johari Bazaar", 300000, ids[1], at(t.start, 2, "17:00"), {
+      category: "shopping",
+      splitType: "exact",
+      participantMode: "some",
+      exactShares: { [ids[0]]: 50000, [ids[1]]: 200000, [ids[2]]: 50000 },
+    });
+    await must(t.tripId, t.admin.token, exact);
+    const wrong = await op(t.tripId, t.admin.token, { ...exact, id: rid("e"), exactShares: { [ids[0]]: 100000 } });
+    assert(wrong.status === 400, `exact amounts not adding up should be 400, got ${wrong.status}`);
+    const hotel = exp("Hotel booking (prepaid)", 900000, ids[0], at(t.start, -10, "10:00"), {
+      category: "stay",
+      isPlanned: true,
+      participantMode: "some",
+      participants: [ids[0], ids[1]],
+    });
+    await must(t.tripId, t.admin.token, hotel);
+    const s = await snap(t.tripId, t.admin.token);
+    const e = s.expenses.find((x) => x.id === exact.id)!;
+    const sh = shares(s, exact.id);
+    const h = shares(s, hotel.id);
+    assert(e.category === "shopping" && e.paidBy === ids[1] && sh.get(ids[1]) === 200000 && sh.get(ids[2]) === 50000, "exact split wrong");
+    assert(s.expenses.find((x) => x.id === hotel.id)!.isPlanned && h.get(ids[0]) === 450000 && (h.get(ids[2]) ?? 0) === 0, "fixed cost wrong");
+    return "exact ₹500/₹2,000/₹500 saved with category, payer and date; mismatched exact amounts refused (400); prepaid hotel booked 10 days early split only between the 2 named people";
+  });
+
+  await check("4.4 / 4.5 Live balances, then close the trip: analysis and minimised settlement", async () => {
+    const t = await newTrip();
+    const ids = [t.admin.id];
+    for (const nm of ["Riya", "Karan"]) ids.push((await must(t.tripId, t.admin.token, { op: "member.add", name: nm })).result.memberId);
+    await must(t.tripId, t.admin.token, exp("Hotel", 600000, ids[0], at(t.start, 1), { category: "stay" }));
+    await must(t.tripId, t.admin.token, exp("Dinner", 150000, ids[1], at(t.start, 2), { category: "food" }));
+    await must(t.tripId, t.admin.token, exp("Cab", 90000, ids[2], at(t.start, 3), { category: "transport" }));
+    const mid = analyse(await snap(t.tripId, t.admin.token));
+    assert(mid.people.reduce((x, p) => x + p.net, 0) === 0, "balances must sum to zero");
+    await must(t.tripId, t.admin.token, { op: "trip.close" });
+    const s = await snap(t.tripId, t.admin.token);
+    assert(s.trip.status === "closed", "not closed");
+    const blocked = await op(t.tripId, t.admin.token, exp("Late snack", 1000, ids[0], new Date().toISOString()));
+    assert(blocked.status === 409, `closed trip should refuse new expenses, got ${blocked.status}`);
+    const a = analyse(s);
+    assert(a.total === 840000 && a.byCategory.length === 3 && a.byDay.filter((d) => d.total > 0).length === 3, "analysis wrong");
+    assert(a.settlements.length <= 2, `expected at most 2 payments, got ${a.settlements.length}`);
+    for (const x of a.settlements) await must(t.tripId, t.admin.token, { op: "transfer.add", id: rid("t"), fromId: x.fromId, toId: x.toId, amount: x.amount, method: "upi" });
+    const after = analyse(await snap(t.tripId, t.admin.token));
+    assert(after.people.every((p) => p.net === 0) && after.settlements.length === 0, "payments didn't settle everyone");
+    const nm = (id: string) => s.members.find((m) => m.id === id)!.name;
+    return `total ₹8,400, 3 categories, 3 days; paid vs consumed per person; plan: ${a.settlements.map((x) => `${nm(x.fromId)} → ${nm(x.toId)} ₹${x.amount / 100}`).join(", ")}; closed trip refuses new expenses (409) but records payments; everyone at 0 afterwards`;
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed against ${BASE}`);
   process.exit(failed.length ? 1 : 0);
