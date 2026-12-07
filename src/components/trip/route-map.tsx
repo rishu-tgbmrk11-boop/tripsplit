@@ -1,0 +1,59 @@
+"use client";
+import "leaflet/dist/leaflet.css";
+import { useEffect } from "react";
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import type { LegDTO, StopDTO } from "@/lib/dto";
+
+const DASH: Record<string, string | undefined> = { flight: "2 8", train: "8 6", walk: "1 6", ferry: "4 6" };
+
+function Fit({ points }: { points: [number, number][] }) {
+  const map = useMap();
+  const key = points.map((p) => p.join(",")).join(";");
+  useEffect(() => {
+    if (points.length >= 2) map.fitBounds(points, { padding: [24, 24] });
+    // Only refit when the stops actually move, not on every sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, key]);
+  return null;
+}
+
+/** OpenStreetMap view of the route. Only stops with coordinates are drawn. */
+export default function RouteMap({ stops, legs }: { stops: StopDTO[]; legs: LegDTO[] }) {
+  const pts = stops.filter((s) => s.lat != null && s.lon != null);
+  const points = pts.map((s) => [s.lat!, s.lon!] as [number, number]);
+  const segs: { a: StopDTO; b: StopDTO; mode: string }[] = [];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (a.lat == null || b.lat == null) continue;
+    segs.push({ a, b, mode: legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id)?.mode ?? "car" });
+  }
+  return (
+    <div className="h-44 overflow-hidden rounded-2xl ring-1 ring-zinc-200">
+      <MapContainer center={points[0]} zoom={6} scrollWheelZoom={false} attributionControl className="h-full w-full">
+        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap" />
+        {segs.map((s) => (
+          <Polyline
+            key={`${s.a.id}-${s.b.id}`}
+            positions={[
+              [s.a.lat!, s.a.lon!],
+              [s.b.lat!, s.b.lon!],
+            ]}
+            pathOptions={{ color: "#4b45e0", weight: 3, dashArray: DASH[s.mode] }}
+          />
+        ))}
+        {pts.map((s, i) => (
+          <CircleMarker
+            key={s.id}
+            center={[s.lat!, s.lon!]}
+            radius={i === 0 || i === pts.length - 1 ? 7 : 5}
+            pathOptions={{ color: "#fff", weight: 2, fillColor: i === 0 || i === pts.length - 1 ? "#4b45e0" : "#f7861b", fillOpacity: 1 }}
+          >
+            <Tooltip>{s.name}</Tooltip>
+          </CircleMarker>
+        ))}
+        <Fit points={points} />
+      </MapContainer>
+    </div>
+  );
+}

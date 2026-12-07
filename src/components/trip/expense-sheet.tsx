@@ -1,0 +1,365 @@
+"use client";
+import { Minus, Plus, Trash, UserCheck } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import type { ExpenseDTO } from "@/lib/dto";
+import { CATEGORIES, computeSplit, parseAmountToPaise, paiseToInput, type Category, type EngineExpense, type SplitType } from "@/lib/engine";
+import { CATEGORY_LABEL, guessCategory } from "@/lib/labels";
+import { utcToWall, wallToUtcIso } from "@/lib/time";
+import { toEngineMember } from "@/lib/to-engine";
+import { clientId } from "@/lib/client/api";
+import { Avatar, Button, Chip, cx, Field, inputCls, Sheet, Toggle } from "../ui";
+import { useT } from "./context";
+import { CATEGORY_ICON } from "./meta";
+
+const REASON: Record<string, string> = {
+  not_joined_yet: "hadn't joined yet",
+  already_left: "had already left",
+  unknown_member: "not on the trip",
+};
+
+export function ExpenseSheet({ open, expense, preset, onClose }: { open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO>; onClose: () => void }) {
+  if (!open) return null;
+  return <ExpenseForm key={expense?.id ?? "new"} expense={expense} preset={preset} onClose={onClose} />;
+}
+
+function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO>; onClose: () => void }) {
+  const t = useT();
+  const { members, stops } = t.s;
+  const base = { ...preset, ...expense } as Partial<ExpenseDTO>;
+  const nowWall = utcToWall(new Date(), t.tz);
+
+  const [amount, setAmount] = useState(base.amount ? paiseToInput(base.amount) : "");
+  const [title, setTitle] = useState(base.title ?? "");
+  const [pickedCategory, setCategory] = useState<Category>(base.category ?? "food");
+  const [catTouched, setCatTouched] = useState(Boolean(expense));
+  // Category follows the title ("dinner" -> Food) until the user picks one.
+  const category: Category = catTouched ? pickedCategory : (guessCategory(title) ?? pickedCategory);
+  const [paidBy, setPaidBy] = useState(base.paidBy ?? t.me.id);
+  const [when, setWhen] = useState(base.occurredAt ? utcToWall(base.occurredAt, t.tz) : nowWall);
+  const [splitType, setSplitType] = useState<SplitType>(base.splitType ?? "equal");
+  const [everyone, setEveryone] = useState((base.participantMode ?? "all") === "all");
+  const [picked, setPicked] = useState<string[]>(base.participants?.length ? base.participants : members.map((m) => m.id));
+  const [exact, setExact] = useState<Record<string, string>>(
+    Object.fromEntries(Object.entries(base.exactShares ?? {}).map(([k, v]) => [k, paiseToInput(v)])),
+  );
+  const [weights, setWeights] = useState<Record<string, number>>(base.shareWeights ?? Object.fromEntries(members.map((m) => [m.id, 1])));
+  const [override, setOverride] = useState<string[]>(base.includeOverride ?? []);
+  const [isPlanned, setIsPlanned] = useState(base.isPlanned ?? false);
+  const [stopId, setStopId] = useState<string | null>(() => {
+    if (base.stopId !== undefined) return base.stopId ?? null;
+    const now = Date.now();
+    const here = stops.find((s) => s.arriveAt && new Date(s.arriveAt).getTime() <= now && (!s.departAt || now < new Date(s.departAt).getTime()));
+    return here?.id ?? null;
+  });
+  const [notes, setNotes] = useState(base.notes ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const paise = parseAmountToPaise(amount);
+  const occurredAt = when ? wallToUtcIso(when, t.tz) : new Date().toISOString();
+  const exactPaise = Object.fromEntries(
+    Object.entries(exact)
+      .map(([k, v]) => [k, v.trim() ? (parseAmountToPaise(v) ?? -1) : 0] as const)
+      .filter(([, v]) => v !== 0),
+  );
+  const exactSum = Object.values(exactPaise).reduce((a, b) => a + Math.max(0, b), 0);
+
+  const draft: EngineExpense = {
+    id: expense?.id ?? "draft",
+    title,
+    amount: paise ?? 0,
+    category,
+    occurredAt,
+    paidBy,
+    splitType,
+    participantMode: splitType === "equal" ? (everyone ? "all" : "some") : "some",
+    participants: splitType === "equal" && !everyone ? picked : [],
+    exactShares: splitType === "exact" ? exactPaise : null,
+    shareWeights: splitType === "shares" ? Object.fromEntries(Object.entries(weights).filter(([, w]) => w > 0)) : null,
+    includeOverride: override,
+  };
+  const preview = paise ? computeSplit(draft, members.map(toEngineMember), t.engineCtx) : null;
+
+  async function save() {
+    setErr(null);
+    if (!paise) return setErr("Enter an amount, like 1200 or 99.50.");
+    if (!title.trim()) return setErr("Add a short title, like “Dinner at Chokhi Dhani”.");
+    if (splitType === "exact" && Object.values(exactPaise).some((v) => v < 0)) return setErr("One of the amounts isn't a valid number.");
+    if (splitType === "exact" && exactSum !== paise) return setErr(`The amounts add up to ${t.money(exactSum)}, but the expense is ${t.money(paise)}.`);
+    if (splitType === "equal" && !everyone && picked.length === 0) return setErr("Pick at least one person.");
+    if (preview?.error) return setErr(preview.error === "No one to split among." ? "Nobody in this split was on the trip at that time." : preview.error);
+    const fields = {
+      title: title.trim(),
+      amount: paise,
+      category,
+      occurredAt,
+      paidBy,
+      splitType,
+      participantMode: draft.participantMode,
+      participants: draft.participants,
+      exactShares: draft.exactShares,
+      shareWeights: draft.shareWeights,
+      includeOverride: override,
+      isPlanned,
+      stopId,
+      notes: notes.trim() || null,
+    };
+    setBusy("save");
+    try {
+      if (expense) {
+        await t.run({ op: "expense.update", expenseId: expense.id, version: expense.version, ...fields }, { success: "Expense updated" });
+      } else {
+        await t.run({ op: "expense.add", id: clientId(), ...fields }, { success: `Added ${fields.title} · ${t.money(paise)}` });
+      }
+      onClose();
+    } catch {
+      setBusy(null);
+      // A conflict reloads the latest data; close so the user reopens the fresh version.
+    }
+  }
+
+  async function remove() {
+    if (!expense) return;
+    setBusy("delete");
+    try {
+      await t.run({ op: "expense.delete", expenseId: expense.id }, { quiet: true });
+      onClose();
+      toast(`Deleted ${expense.title}`, {
+        action: { label: "Undo", onClick: () => void t.run({ op: "expense.restore", expenseId: expense.id }, { success: "Expense restored" }).catch(() => {}) },
+      });
+    } catch (e) {
+      setBusy(null);
+      setErr((e as Error).message);
+    }
+  }
+
+  const readOnly = t.closed;
+  const sortedMembers = [...members].sort((a, b) => a.order - b.order);
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={expense ? "Edit expense" : "Add expense"}
+      footer={
+        !readOnly && (
+          <div className="flex gap-2">
+            {expense && (
+              <Button variant="secondary" onClick={remove} loading={busy === "delete"} disabled={busy !== null} aria-label="Delete expense">
+                <Trash className="size-4 text-rose-600" />
+              </Button>
+            )}
+            <Button size="lg" className="flex-1" onClick={save} loading={busy === "save"} disabled={busy !== null}>
+              {expense ? "Save changes" : paise ? `Add ${t.money(paise)}` : "Add expense"}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4 pb-2">
+        <div className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-brand-500">
+          <span className="text-2xl font-semibold text-zinc-400">{t.money(0).replace(/[\d.,\s]/g, "") || "₹"}</span>
+          <input
+            className="h-12 w-full bg-transparent text-3xl font-bold outline-none placeholder:text-zinc-300 tabular"
+            inputMode="decimal"
+            placeholder="0"
+            value={amount}
+            autoFocus={!expense}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+            aria-label="Amount"
+          />
+        </div>
+        <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What was it for?" maxLength={80} aria-label="Title" />
+        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+          {CATEGORIES.map((c) => {
+            const Icon = CATEGORY_ICON[c];
+            return (
+              <Chip
+                key={c}
+                active={category === c}
+                onClick={() => {
+                  setCategory(c);
+                  setCatTouched(true);
+                }}
+              >
+                <Icon className="size-4" /> {CATEGORY_LABEL[c]}
+              </Chip>
+            );
+          })}
+        </div>
+
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-zinc-700">Paid by</span>
+          <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+            {sortedMembers.map((m) => (
+              <Chip key={m.id} active={paidBy === m.id} onClick={() => setPaidBy(m.id)}>
+                {m.name}
+                {m.id === t.me.id ? " (you)" : ""}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="When">
+            <input type="datetime-local" className={inputCls + " text-sm"} value={when} onChange={(e) => setWhen(e.target.value)} />
+          </Field>
+          <Field label="Where">
+            <select className={inputCls + " text-sm"} value={stopId ?? ""} onChange={(e) => setStopId(e.target.value || null)}>
+              <option value="">No stop</option>
+              {stops.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-zinc-700">Split</span>
+          <div className="grid grid-cols-3 rounded-xl bg-zinc-200/60 p-1 text-sm font-medium">
+            {(["equal", "exact", "shares"] as SplitType[]).map((st) => (
+              <button
+                type="button"
+                key={st}
+                onClick={() => setSplitType(st)}
+                className={cx("rounded-lg py-1.5", splitType === st ? "bg-white shadow-sm" : "text-zinc-600")}
+              >
+                {st === "equal" ? "Equally" : st === "exact" ? "Exact amounts" : "By shares"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {splitType === "equal" && (
+          <div className="space-y-2">
+            <Toggle
+              checked={everyone}
+              onChange={setEveryone}
+              label="Everyone on the trip at that time"
+              hint="People who joined later or had left aren't charged."
+            />
+            {!everyone && (
+              <div className="flex flex-wrap gap-2">
+                {sortedMembers.map((m) => {
+                  const on = picked.includes(m.id);
+                  return (
+                    <Chip key={m.id} active={on} onClick={() => setPicked(on ? picked.filter((x) => x !== m.id) : [...picked, m.id])}>
+                      {m.name}
+                    </Chip>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {splitType === "exact" && (
+          <div className="space-y-2">
+            {sortedMembers.map((m) => (
+              <div key={m.id} className="flex items-center gap-3">
+                <Avatar name={m.name} order={m.order} size="sm" />
+                <span className="flex-1 text-sm font-medium">{m.name}</span>
+                <input
+                  className={inputCls + " h-9 w-28 text-right tabular"}
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={exact[m.id] ?? ""}
+                  onChange={(e) => setExact({ ...exact, [m.id]: e.target.value.replace(/[^\d.,]/g, "") })}
+                  aria-label={`${m.name}'s amount`}
+                />
+              </div>
+            ))}
+            {paise ? (
+              <p className={cx("text-right text-xs font-medium tabular", exactSum === paise ? "text-emerald-600" : "text-rose-600")}>
+                {exactSum === paise ? "Adds up ✓" : exactSum < paise ? `${t.money(paise - exactSum)} left to assign` : `${t.money(exactSum - paise)} too much`}
+              </p>
+            ) : null}
+            {paise && exactSum < paise ? (
+              <button
+                type="button"
+                className="ml-auto block text-xs font-semibold text-brand-600"
+                onClick={() => {
+                  // Give the rest to the payer.
+                  const cur = exactPaise[paidBy] ?? 0;
+                  setExact({ ...exact, [paidBy]: paiseToInput(Math.max(0, cur) + (paise - exactSum)) });
+                }}
+              >
+                Put the rest on {t.name(paidBy)}
+              </button>
+            ) : null}
+          </div>
+        )}
+
+        {splitType === "shares" && (
+          <div className="space-y-2">
+            {sortedMembers.map((m) => (
+              <div key={m.id} className="flex items-center gap-3">
+                <Avatar name={m.name} order={m.order} size="sm" />
+                <span className="flex-1 text-sm font-medium">{m.name}</span>
+                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.max(0, (weights[m.id] ?? 0) - 1) })} aria-label="Fewer shares">
+                  <Minus className="size-4" />
+                </button>
+                <span className="w-6 text-center font-semibold tabular">{weights[m.id] ?? 0}</span>
+                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.min(20, (weights[m.id] ?? 0) + 1) })} aria-label="More shares">
+                  <Plus className="size-4" />
+                </button>
+              </div>
+            ))}
+            <p className="text-xs text-zinc-500">E.g. a couple = 2 shares. 0 = not part of it.</p>
+          </div>
+        )}
+
+        {preview && (
+          <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
+            <p className="pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">Who pays what</p>
+            {preview.error ? (
+              <p className="text-sm text-rose-600">{preview.error === "No one to split among." ? "Nobody in this split was on the trip at that time." : preview.error}</p>
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {[...preview.shares.entries()].map(([id, share]) => (
+                  <li key={id} className="flex items-center justify-between py-1.5 text-sm">
+                    <span>
+                      {t.name(id)}
+                      {preview.overridden.includes(id) && <span className="ml-1 text-xs text-amber-600">(included by admin)</span>}
+                      {id === paidBy && <span className="ml-1 text-xs text-zinc-400">paid, own share</span>}
+                    </span>
+                    <span className="font-medium tabular">{t.money(share)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {preview.excluded
+              .filter((x) => x.reason !== "unknown_member")
+              .map((x) => (
+                <div key={x.memberId} className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2 text-xs text-zinc-500">
+                  <span>
+                    <b className="text-zinc-700">{t.name(x.memberId)}</b> isn&apos;t charged: {REASON[x.reason]} at that time.
+                  </span>
+                  {t.isAdmin && (
+                    <button type="button" className="inline-flex shrink-0 items-center gap-1 font-semibold text-brand-600" onClick={() => setOverride([...override, x.memberId])}>
+                      <UserCheck className="size-3.5" /> Include
+                    </button>
+                  )}
+                </div>
+              ))}
+            {override.length > 0 && t.isAdmin && (
+              <button type="button" className="mt-2 text-xs font-semibold text-zinc-500 underline" onClick={() => setOverride([])}>
+                Undo admin inclusions
+              </button>
+            )}
+          </div>
+        )}
+
+        <Toggle checked={isPlanned} onChange={setIsPlanned} label="Fixed cost booked in advance" hint="Hotel, tickets, a rented cab… Pick exactly who shares it above." />
+        <Field label="Notes">
+          <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" maxLength={500} />
+        </Field>
+        {err && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
+        {expense?.updatedBy && <p className="text-[11px] text-zinc-400">Last changed by {t.name(expense.updatedBy)}</p>}
+      </fieldset>
+    </Sheet>
+  );
+}

@@ -1,26 +1,63 @@
 @import "tailwindcss";
 
+/*
+ * TripSplit design tokens. One brand colour (indigo), one accent (saffron), and semantic
+ * colours for money: emerald = gets money back, rose = owes money.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f6fb;
+  --foreground: #17172a;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-brand-50: #eef0ff;
+  --color-brand-100: #e0e3ff;
+  --color-brand-200: #c5caff;
+  --color-brand-500: #5b5bf0;
+  --color-brand-600: #4b45e0;
+  --color-brand-700: #3d36c0;
+  --color-brand-900: #1f1b6b;
+  --color-saffron-50: #fff6ec;
+  --color-saffron-100: #ffe8cc;
+  --color-saffron-500: #f7861b;
+  --color-saffron-600: #e06f06;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* Numbers line up in lists and tables. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom sheet slide-in. */
+@keyframes sheet-in {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-sheet { animation: sheet-in 180ms ease-out; }
+.animate-fade { animation: fade-in 150ms ease-out; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+
+/* Leaflet container should sit under sheets. */
+.leaflet-container { z-index: 0; font-family: inherit; }

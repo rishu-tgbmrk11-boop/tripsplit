@@ -1,0 +1,252 @@
+"use client";
+import { Bell, ChevronDown, Home as HomeIcon, Lock, Plus, Receipt, Route, Scale, Users, WifiOff } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ExpenseDTO } from "@/lib/dto";
+import { analyseTrip, computeSplit, formatMoney, tripContext, type ExpenseSplit } from "@/lib/engine";
+import { daysBetween, formatPlainDate, utcToDate } from "@/lib/time";
+import { engineInputs } from "@/lib/to-engine";
+import { useTrip } from "@/lib/client/use-trip";
+import { Avatar, Button, cx, Empty, Sheet, Spinner } from "../ui";
+import { ActivitySheet } from "./activity";
+import { TripContext, type TabId, type TripCtx } from "./context";
+import { ExpenseSheet } from "./expense-sheet";
+import { ExpensesTab } from "./expenses-tab";
+import { PeopleTab } from "./people-tab";
+import { RouteTab } from "./route-tab";
+import { SettleTab } from "./settle-tab";
+
+const TABS: { id: TabId; label: string; icon: typeof Route }[] = [
+  { id: "route", label: "Route", icon: Route },
+  { id: "expenses", label: "Expenses", icon: Receipt },
+  { id: "people", label: "People", icon: Users },
+  { id: "settle", label: "Balances", icon: Scale },
+];
+
+export function TripApp() {
+  const { id } = useParams<{ id: string }>();
+  const { session, snapshot: s, status, error, offline, run, actAs } = useTrip(id);
+  const [tab, setTabState] = useState<TabId>("route");
+  const [expenseSheet, setExpenseSheet] = useState<{ open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO> }>({ open: false, expense: null });
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  // Tab lives in the URL (?tab=) so a refresh or a shared link opens the same screen.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as TabId | null;
+    if (t && TABS.some((x) => x.id === t)) setTabState(t);
+  }, []);
+  const setTab = useCallback((t: TabId) => {
+    setTabState(t);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", t);
+    url.searchParams.delete("welcome");
+    window.history.replaceState(null, "", url);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const ctx = useMemo<TripCtx | null>(() => {
+    if (!s) return null;
+    const me = s.members.find((m) => m.id === s.me.memberId);
+    if (!me) return null;
+    const inputs = engineInputs(s);
+    const engineCtx = tripContext(s.trip);
+    const splits = new Map<string, ExpenseSplit>(inputs.expenses.map((e) => [e.id, computeSplit(e, inputs.members, engineCtx)]));
+    const byId = new Map(s.members.map((m) => [m.id, m]));
+    return {
+      s,
+      me,
+      isAdmin: s.me.role === "admin",
+      closed: s.trip.status === "closed",
+      byId,
+      analysis: analyseTrip(inputs.meta, inputs.members, inputs.expenses, inputs.transfers),
+      splits,
+      engineCtx,
+      tz: s.trip.timezone,
+      money: (p, o) => formatMoney(p, s.trip.currency, o),
+      run,
+      openExpense: (expense, preset) => setExpenseSheet({ open: true, expense: expense ?? null, preset }),
+      setTab,
+      name: (mid) => (mid ? (byId.get(mid)?.name ?? "Someone") : "Someone"),
+    };
+  }, [s, run, setTab]);
+
+  if (status === "no-session") {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-16">
+        <Empty
+          icon={<Lock className="size-6" />}
+          title="You're not on this trip on this device"
+          action={
+            <Link href="/" className="font-medium text-brand-600">
+              Go to TripSplit
+            </Link>
+          }
+        >
+          {error ?? "Open the invite link (or type the join code) the trip admin shared with you."}
+        </Empty>
+      </div>
+    );
+  }
+  if (status === "error" && !s) {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-16">
+        <Empty icon={<Route className="size-6" />} title="Couldn't load this trip" action={<Button onClick={() => window.location.reload()}>Try again</Button>}>
+          {error}
+        </Empty>
+      </div>
+    );
+  }
+  if (!ctx || !s) return <TripSkeleton />;
+
+  const today = utcToDate(new Date(s.serverTime), s.trip.timezone);
+  const totalDays = daysBetween(s.trip.startDate, s.trip.endDate) + 1;
+  const dayNo = daysBetween(s.trip.startDate, today) + 1;
+  const when =
+    ctx.closed ? "Closed" : dayNo < 1 ? `Starts in ${1 - dayNo} day${1 - dayNo === 1 ? "" : "s"}` : dayNo > totalDays ? "Trip over" : `Day ${dayNo} of ${totalDays}`;
+  const demo = Boolean(session?.isDemo);
+  const switchable = s.members.filter((m) => session?.tokens[m.id]);
+  const myNet = ctx.analysis.people.find((p) => p.memberId === ctx.me.id)?.net ?? 0;
+
+  return (
+    <TripContext.Provider value={ctx}>
+      <div className="mx-auto min-h-dvh max-w-md pb-44">
+        <header className="sticky top-0 z-30 border-b border-zinc-200/60 bg-background/90 px-4 pb-3 pt-3 backdrop-blur">
+          <div className="flex items-center gap-2">
+            <Link href="/" className="-ml-2 rounded-full p-2 text-zinc-500 hover:bg-zinc-200/60" aria-label="All trips">
+              <HomeIcon className="size-5" />
+            </Link>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-lg font-bold leading-tight">{s.trip.name}</h1>
+              <p className="text-xs text-zinc-500">
+                {formatPlainDate(s.trip.startDate)} – {formatPlainDate(s.trip.endDate)} · <span className={cx(ctx.closed ? "text-rose-600" : "text-brand-600", "font-medium")}>{when}</span>
+              </p>
+            </div>
+            <button onClick={() => setActivityOpen(true)} className="relative rounded-full p-2 text-zinc-600 hover:bg-zinc-200/60" aria-label="Activity">
+              <Bell className="size-5" />
+            </button>
+            <button
+              onClick={() => switchable.length > 1 && setSwitcherOpen(true)}
+              className={cx("flex items-center gap-1 rounded-full py-1 pl-1 pr-2", switchable.length > 1 ? "bg-white ring-1 ring-zinc-200" : "")}
+              aria-label="Acting as"
+            >
+              <Avatar name={ctx.me.name} order={ctx.me.order} size="sm" />
+              {switchable.length > 1 && <ChevronDown className="size-4 text-zinc-500" />}
+            </button>
+          </div>
+          {demo && (
+            <button onClick={() => setSwitcherOpen(true)} className="mt-2 w-full rounded-xl bg-saffron-50 px-3 py-2 text-left text-xs text-saffron-600">
+              <b>Demo trip.</b> You&apos;re acting as <b>{ctx.me.name}</b>
+              {ctx.isAdmin ? " (admin)" : ""}. Tap to switch person and see the same trip from their phone.
+            </button>
+          )}
+          {offline && (
+            <p className="mt-2 flex items-center gap-2 rounded-xl bg-zinc-800 px-3 py-2 text-xs text-white">
+              <WifiOff className="size-4" /> Offline. Showing the last synced data; changes need a connection.
+            </p>
+          )}
+        </header>
+
+        {ctx.closed && (
+          <div className="mx-4 mt-3 flex items-start gap-2 rounded-2xl bg-brand-900 px-4 py-3 text-sm text-white">
+            <Lock className="mt-0.5 size-4 shrink-0" />
+            <span>
+              The trip is closed. The final analysis and settlement are on the{" "}
+              <button className="font-semibold underline" onClick={() => setTab("settle")}>
+                Balances
+              </button>{" "}
+              tab.
+            </span>
+          </div>
+        )}
+
+        <main className="px-4">
+          {tab === "route" && <RouteTab />}
+          {tab === "expenses" && <ExpensesTab />}
+          {tab === "people" && <PeopleTab />}
+          {tab === "settle" && <SettleTab />}
+        </main>
+
+        {!ctx.closed && (tab === "route" || tab === "expenses") && (
+          <button
+            onClick={() => ctx.openExpense()}
+            className="fixed bottom-24 right-[max(1rem,calc(50vw-14rem+1rem))] z-30 flex h-14 items-center gap-2 rounded-2xl bg-saffron-500 px-5 font-semibold text-white shadow-lg shadow-saffron-500/30 transition-transform active:scale-95"
+          >
+            <Plus className="size-5" /> Expense
+          </button>
+        )}
+
+        <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/70 bg-white/95 backdrop-blur">
+          <div className="mx-auto grid max-w-md grid-cols-4">
+            {TABS.map(({ id: t, label, icon: Icon }) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={cx("flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium", tab === t ? "text-brand-600" : "text-zinc-500")}
+              >
+                <span className={cx("rounded-full px-4 py-1", tab === t && "bg-brand-50")}>
+                  <Icon className="size-5" />
+                </span>
+                {label}
+                {t === "settle" && myNet !== 0 && (
+                  <span className={cx("-mt-0.5 text-[10px] font-semibold tabular", myNet > 0 ? "text-emerald-600" : "text-rose-600")}>
+                    {ctx.money(myNet, { signed: true, compact: true })}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        <ExpenseSheet
+          open={expenseSheet.open}
+          expense={expenseSheet.expense}
+          preset={expenseSheet.preset}
+          onClose={() => setExpenseSheet((x) => ({ ...x, open: false }))}
+        />
+        <ActivitySheet open={activityOpen} onClose={() => setActivityOpen(false)} />
+        <Sheet open={switcherOpen} onClose={() => setSwitcherOpen(false)} title="Act as">
+          <p className="pb-3 text-sm text-zinc-500">
+            This device holds sign-ins for these people. Switching shows exactly what their phone would show, with their role.
+          </p>
+          <div className="space-y-2 pb-2">
+            {switchable.map((m) => (
+              <button
+                key={m.id}
+                onClick={() => {
+                  actAs(m.id);
+                  setSwitcherOpen(false);
+                }}
+                className={cx("flex w-full items-center gap-3 rounded-2xl bg-white px-3 py-3 text-left ring-1", m.id === ctx.me.id ? "ring-2 ring-brand-500" : "ring-zinc-200")}
+              >
+                <Avatar name={m.name} order={m.order} />
+                <span className="flex-1">
+                  <span className="block font-medium">{m.name}</span>
+                  <span className="block text-xs text-zinc-500">{m.role === "admin" ? "Trip admin" : "Member"}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      </div>
+    </TripContext.Provider>
+  );
+}
+
+export function TripSkeleton() {
+  return (
+    <div className="mx-auto max-w-md px-4 pt-6">
+      <div className="h-7 w-40 animate-pulse rounded-lg bg-zinc-200" />
+      <div className="mt-2 h-4 w-28 animate-pulse rounded bg-zinc-200" />
+      <div className="mt-6 space-y-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-20 animate-pulse rounded-2xl bg-zinc-200/70" />
+        ))}
+      </div>
+      <div className="mt-8 flex justify-center">
+        <Spinner />
+      </div>
+    </div>
+  );
+}
