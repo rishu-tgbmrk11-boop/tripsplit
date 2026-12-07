@@ -544,4 +544,13 @@ describe("PS Section 9 sample scenario (demo trip)", () => {
     // Every demo member can sign in from their own device token.
     expect(Object.keys(d.demoTokens)).toHaveLength(4);
   });
+
+  it("opening a new demo never deletes someone else's fresh demo copy", async () => {
+    const a = await createDemoTrip();
+    created.push(a.tripId);
+    const b = await createDemoTrip();
+    created.push(b.tripId);
+    const s = await snap(a.tripId, a.token);
+    expect(s.trip.id).toBe(a.tripId);
+  });
 });

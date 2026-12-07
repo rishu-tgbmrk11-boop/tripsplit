@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDown, ArrowUp, Clock, Flag, Leaf, MapPin, Plus, StickyNote, Trash } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Flag, Leaf, MapPin, Plus, Sparkles, StickyNote, Trash } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { clientId } from "@/lib/client/api";
 import { PlaceInput, type PlaceValue } from "../place-input";
 import { Button, Card, cx, Field, inputCls, Sheet } from "../ui";
 import { useT } from "./context";
+import { GuideSheet } from "./guide-sheet";
 import { MODE_ICON } from "./meta";
 
 const RouteMap = dynamic(() => import("./route-map"), {
@@ -49,6 +50,7 @@ export function RouteTab() {
   const { stops, legs } = t.s;
   const [stopSheet, setStopSheet] = useState<{ mode: "add"; after: string | null } | { mode: "edit"; stop: StopDTO } | null>(null);
   const [legSheet, setLegSheet] = useState<{ from: StopDTO; to: StopDTO; leg: LegDTO | undefined } | null>(null);
+  const [guideStop, setGuideStop] = useState<StopDTO | null>(null);
 
   const legOf = (a: StopDTO, b: StopDTO) => legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id);
   const spentAt = (sid: string) => t.s.expenses.filter((e) => e.stopId === sid).reduce((sum, e) => sum + e.amount, 0);
@@ -95,7 +97,13 @@ export function RouteTab() {
           const last = i === stops.length - 1;
           return (
             <div key={stop.id}>
-              <button onClick={() => setStopSheet({ mode: "edit", stop })} className="block w-full text-left">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setStopSheet({ mode: "edit", stop })}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setStopSheet({ mode: "edit", stop })}
+                className="block w-full cursor-pointer text-left"
+              >
                 <Card className="flex gap-3 p-3.5 transition-colors hover:ring-brand-200">
                   <div
                     className={cx(
@@ -125,9 +133,18 @@ export function RouteTab() {
                         <span className="line-clamp-2">{stop.notes}</span>
                       </p>
                     )}
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setGuideStop(stop);
+                      }}
+                      className="mt-2 inline-flex items-center gap-1 rounded-full bg-saffron-50 px-2.5 py-1 text-[11px] font-semibold text-saffron-600 hover:bg-saffron-100"
+                    >
+                      <Sparkles className="size-3.5" /> Places & local food
+                    </button>
                   </div>
                 </Card>
-              </button>
+              </div>
               {next && (
                 <div className="flex items-stretch gap-3 pl-[30px]">
                   <div className="w-px bg-[repeating-linear-gradient(to_bottom,#c5caff_0,#c5caff_4px,transparent_4px,transparent_8px)]" />
@@ -163,6 +180,7 @@ export function RouteTab() {
 
       {stopSheet && <StopSheet state={stopSheet} onClose={() => setStopSheet(null)} />}
       {legSheet && <LegSheet {...legSheet} onClose={() => setLegSheet(null)} />}
+      {guideStop && <GuideSheet stop={guideStop} onClose={() => setGuideStop(null)} />}
     </div>
   );
 }

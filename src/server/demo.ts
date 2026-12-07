@@ -20,7 +20,9 @@ const TZ = "Asia/Kolkata";
 export async function createDemoTrip() {
   const sql = db();
   // Keep the database tidy: demo copies live for 3 days.
-  await sql`delete from trips where is_demo and created_at < now() - interval '3 days'`;
+  // created_at is back-dated to fit the story, so age is measured by updated_at (real time of
+  // the last change): only demo copies nobody has touched for 3 days are removed.
+  await sql`delete from trips where is_demo and updated_at < now() - interval '3 days'`;
 
   const today = utcToDate(new Date(), TZ);
   const start = addDays(today, -5);

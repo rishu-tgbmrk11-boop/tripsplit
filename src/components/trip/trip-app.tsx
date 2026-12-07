@@ -79,12 +79,12 @@ export function TripApp() {
           icon={<Lock className="size-6" />}
           title="You're not on this trip on this device"
           action={
-            <Link href="/" className="font-medium text-brand-600">
+            <Link href="/" className="inline-flex h-10 items-center rounded-xl bg-brand-600 px-4 text-sm font-medium text-white">
               Go to TripSplit
             </Link>
           }
         >
-          {error ?? "Open the invite link (or type the join code) the trip admin shared with you."}
+          Open the invite link (or type the join code) the trip admin shared with you. Demo copies open from the home page.
         </Empty>
       </div>
     );
