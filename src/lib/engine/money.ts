@@ -78,3 +78,50 @@ export function formatMoney(paise: Paise, currency: string = "INR", opts: { comp
   if (opts.signed && paise > 0) return `+${text}`;
   return text;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Expenses paid in another currency
+// ---------------------------------------------------------------------------------------------
+
+/** Rates are stored as integers: trip-currency units per 1 foreign unit, times 1,000,000. */
+export const RATE_SCALE = 1_000_000;
+const MAX_RATE_MICRO = 1_000_000 * RATE_SCALE;
+
+/**
+ * Parse a typed exchange rate ("92.73", "0.0115", "1,05.5" is refused) into an integer
+ * micro-rate. At most 6 decimals, positive. Pure string arithmetic, no floating point.
+ */
+export function parseRate(input: string): number | null {
+  if (typeof input !== "string") return null;
+  const cleaned = input.trim();
+  if (!/^\d+(\.\d{0,6})?$/.test(cleaned)) return null;
+  const [whole, frac = ""] = cleaned.split(".");
+  const micro = Number(whole) * RATE_SCALE + Number((frac + "000000").slice(0, 6));
+  if (!Number.isSafeInteger(micro) || micro <= 0 || micro > MAX_RATE_MICRO) return null;
+  return micro;
+}
+
+/** 92730000 -> "92.73" (for an input field or a label). */
+export function rateToInput(micro: number): string {
+  const whole = Math.floor(micro / RATE_SCALE);
+  const frac = String(micro % RATE_SCALE).padStart(6, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : String(whole);
+}
+
+/** A rate from an API (a float) as a micro-rate, rounded to 6 decimals. */
+export function rateFromNumber(rate: number): number | null {
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  const micro = Math.round(rate * RATE_SCALE);
+  return micro > 0 && micro <= MAX_RATE_MICRO ? micro : null;
+}
+
+/**
+ * Convert an amount in another currency (hundredths of it, like paise) into the trip currency's
+ * paise at the confirmed rate: round(amount × rate), half away from zero, in exact integer
+ * arithmetic (BigInt), so every phone and the server get the same paisa.
+ */
+export function convertToTripPaise(foreignHundredths: number, rateMicro: number): Paise {
+  const n = BigInt(foreignHundredths) * BigInt(rateMicro);
+  const scale = BigInt(RATE_SCALE);
+  return Number((n + scale / BigInt(2)) / scale);
+}

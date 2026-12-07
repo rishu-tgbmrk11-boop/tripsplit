@@ -1,9 +1,24 @@
 "use client";
 import { Minus, Plus, ScanLine, Trash, UserCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExpenseDTO } from "@/lib/dto";
-import { CATEGORIES, computeSplit, parseAmountToPaise, paiseToInput, type Category, type EngineExpense, type SplitType } from "@/lib/engine";
+import {
+  CATEGORIES,
+  CURRENCIES,
+  computeSplit,
+  convertToTripPaise,
+  formatMoney,
+  isCurrency,
+  parseAmountToPaise,
+  parseRate,
+  paiseToInput,
+  rateToInput,
+  type Category,
+  type EngineExpense,
+  type SplitType,
+} from "@/lib/engine";
+import { suggestRate } from "@/lib/client/fx";
 import { CATEGORY_LABEL, guessCategory } from "@/lib/labels";
 import { utcToWall, wallToUtcIso } from "@/lib/time";
 import { toEngineMember } from "@/lib/to-engine";
@@ -40,7 +55,16 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   const base = { ...preset, ...expense } as Partial<ExpenseDTO>;
   const nowWall = utcToWall(new Date(), t.tz);
 
-  const [amount, setAmount] = useState(base.amount ? paiseToInput(base.amount) : "");
+  const tripCur = t.s.trip.currency;
+  // The amount is typed in `cur`, the currency it was paid in; for another currency it is
+  // converted to the trip currency at the rate the payer confirms (`rate`).
+  const [cur, setCur] = useState(base.fx?.currency ?? tripCur);
+  const [amount, setAmount] = useState(base.fx ? paiseToInput(base.fx.amount) : base.amount ? paiseToInput(base.amount) : "");
+  const [rate, setRate] = useState(base.fx ? rateToInput(base.fx.rateMicro) : "");
+  const [rateNote, setRateNote] = useState<string | null>(base.fx ? "Rate saved with this expense" : null);
+  const [rateLoading, setRateLoading] = useState(false);
+  const foreign = cur !== tripCur;
+  const rateTouched = useRef(Boolean(base.fx));
   const [title, setTitle] = useState(base.title ?? "");
   const [pickedCategory, setCategory] = useState<Category>(base.category ?? "food");
   const [catTouched, setCatTouched] = useState(Boolean(expense));
@@ -100,6 +124,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         token: tokenFor(getSession(t.s.trip.id)),
       });
       if (s.amount) setAmount(paiseToInput(s.amount));
+      if (s.currency && isCurrency(s.currency)) changeCurrency(s.currency);
       if (s.title) setTitle(s.title);
       if (s.category) {
         setCategory(s.category);
@@ -117,11 +142,15 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       }
       const parts: string[] = [];
       if (!s.amount) parts.push("Couldn't find the total, so type the amount.");
-      if (s.currency && s.currency !== t.s.trip.currency) parts.push(`The bill is in ${s.currency} but this trip uses ${t.s.trip.currency}; convert the amount.`);
+      if (s.currency && s.currency !== tripCur && !isCurrency(s.currency)) parts.push(`The bill is in ${s.currency}, which TripSplit can't convert; type the amount in ${tripCur}.`);
+      const billCur = s.currency && isCurrency(s.currency) ? s.currency : cur;
       setScanNote(
         parts.length
           ? { text: parts.join(" "), warn: true }
-          : { text: `Filled in from the bill: ${t.money(s.amount!)}${whenText}. Check it and pick who shares it.`, warn: false },
+          : {
+              text: `Filled in from the bill: ${formatMoney(s.amount!, billCur)}${billCur !== tripCur ? ` (in ${billCur}; check the rate below)` : ""}${whenText}. Check it and pick who shares it.`,
+              warn: false,
+            },
       );
     } catch (e) {
       setScanNote({ text: e instanceof ClientError || !(e instanceof Error) ? errorMessage(e) : e.message, warn: true });
@@ -131,7 +160,41 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
     }
   }
 
-  const paise = parseAmountToPaise(amount);
+  function changeCurrency(next: string) {
+    setCur(next);
+    if (next === tripCur) return;
+    if (next !== cur) {
+      rateTouched.current = false;
+      setRate("");
+      setRateNote(null);
+    }
+  }
+
+  // Suggest today's rate when a foreign currency is picked (only until the payer types their own).
+  useEffect(() => {
+    if (!foreign || rateTouched.current) return;
+    let live = true;
+    setRateLoading(true);
+    void suggestRate(cur, tripCur).then((r) => {
+      if (!live || rateTouched.current) return;
+      setRateLoading(false);
+      if (r) {
+        setRate(rateToInput(r.rateMicro));
+        setRateNote(`Suggested from ${r.source}; change it to the rate you actually got`);
+      } else {
+        setRateNote(`No rate available right now; type the rate you got (${tripCur} for 1 ${cur})`);
+      }
+    });
+    return () => {
+      live = false;
+      setRateLoading(false);
+    };
+  }, [cur, foreign, tripCur]);
+
+  const typed = parseAmountToPaise(amount);
+  const rateMicro = foreign ? parseRate(rate.replace(/,/g, "")) : null;
+  const converted = foreign && typed && rateMicro ? convertToTripPaise(typed, rateMicro) : null;
+  const paise = foreign ? converted || null : typed;
   const occurredAt = whenTouched && when ? wallToUtcIso(when, t.tz) : new Date().toISOString();
   const exactPaise = Object.fromEntries(
     Object.entries(exact)
@@ -158,7 +221,9 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
 
   async function save() {
     setErr(null);
-    if (!paise) return setErr("Enter an amount, like 1200 or 99.50.");
+    if (!typed) return setErr("Enter an amount, like 1200 or 99.50.");
+    if (foreign && !rateMicro) return setErr(`Enter the exchange rate: how many ${tripCur} you paid for 1 ${cur}.`);
+    if (!paise) return setErr("That converts to less than the smallest amount. Check the rate.");
     if (!title.trim()) return setErr("Add a short title, like “Dinner at Chokhi Dhani”.");
     if (splitType === "exact" && Object.values(exactPaise).some((v) => v < 0)) return setErr("One of the amounts isn't a valid number.");
     if (splitType === "exact" && exactSum !== paise) return setErr(`The amounts add up to ${t.money(exactSum)}, but the expense is ${t.money(paise)}.`);
@@ -181,6 +246,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       isPlanned,
       stopId,
       notes: notes.trim() || null,
+      fx: foreign && typed && rateMicro ? { currency: cur, amount: typed, rateMicro } : null,
     };
     setBusy("save");
     try {
@@ -272,7 +338,18 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
           </div>
         )}
         <div className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-brand-500">
-          <span className="text-2xl font-semibold text-zinc-400">{t.money(0).replace(/[\d.,\s]/g, "") || "₹"}</span>
+          <select
+            value={cur}
+            onChange={(e) => changeCurrency(e.target.value)}
+            aria-label="Currency"
+            className="h-10 shrink-0 cursor-pointer rounded-lg bg-zinc-100 px-1.5 text-sm font-semibold text-zinc-600 outline-none"
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.symbol === c.code ? c.code : `${c.symbol} ${c.code}`}
+              </option>
+            ))}
+          </select>
           <input
             className="h-12 w-full bg-transparent text-3xl font-bold outline-none placeholder:text-zinc-300 tabular"
             inputMode="decimal"
@@ -283,6 +360,34 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
             aria-label="Amount"
           />
         </div>
+        {foreign && (
+          <div className="-mt-2 space-y-1 rounded-2xl bg-brand-50/60 px-4 py-2.5 ring-1 ring-brand-100">
+            <div className="flex items-center gap-2 text-sm">
+              <label htmlFor="fx-rate" className="shrink-0 text-zinc-600">
+                1 {cur} =
+              </label>
+              <input
+                id="fx-rate"
+                className="h-9 w-28 rounded-lg bg-white px-2 text-sm font-semibold tabular outline-none ring-1 ring-zinc-200 focus:ring-2 focus:ring-brand-500"
+                inputMode="decimal"
+                placeholder={rateLoading ? "…" : "rate"}
+                value={rate}
+                onChange={(e) => {
+                  rateTouched.current = true;
+                  setRate(e.target.value.replace(/[^\d.]/g, ""));
+                  setRateNote("Your rate");
+                }}
+                aria-label={`Exchange rate, ${tripCur} per 1 ${cur}`}
+              />
+              <span className="text-zinc-600">{tripCur}</span>
+              {rateLoading && <Spinner className="size-3.5 text-brand-600" />}
+              <span className="ml-auto text-right font-semibold text-brand-700 tabular" aria-live="polite">
+                {converted ? `= ${t.money(converted)}` : ""}
+              </span>
+            </div>
+            {rateNote && <p className="text-[11px] text-zinc-500">{rateNote}. Everyone splits the {tripCur} amount.</p>}
+          </div>
+        )}
         <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What was it for?" maxLength={80} aria-label="Title" />
         <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Category">
           {CATEGORIES.map((c) => {

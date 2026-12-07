@@ -2,6 +2,7 @@
 import { CalendarClock, CloudOff, Download, Receipt } from "lucide-react";
 import { useState } from "react";
 import type { ExpenseDTO } from "@/lib/dto";
+import { formatMoney, rateToInput } from "@/lib/engine";
 import { formatDay, formatTime, tripDayOf, utcToDate } from "@/lib/time";
 import { downloadTripCsv } from "@/lib/client/download";
 import { Button, Card, Chip, cx, Empty, Pill } from "../ui";
@@ -120,6 +121,11 @@ export function ExpensesTab() {
                         {paidByMe ? "You" : t.name(e.paidBy)} paid · {e.splitType === "exact" ? "exact split" : e.splitType === "shares" ? "by shares" : `split ${n} way${n === 1 ? "" : "s"}`} ·{" "}
                         {formatTime(e.occurredAt, t.tz)}
                       </span>
+                      {e.fx && (
+                        <span className="block truncate text-[11px] text-zinc-500">
+                          Paid {formatMoney(e.fx.amount, e.fx.currency)} at {rateToInput(e.fx.rateMicro)}
+                        </span>
+                      )}
                       {excluded.length > 0 && (
                         <span className="block truncate text-[11px] text-amber-700">
                           {excluded.map((x) => t.name(x.memberId)).join(", ")} not charged ({excluded[0].reason === "not_joined_yet" ? "joined later" : "had left"})

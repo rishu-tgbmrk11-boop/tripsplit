@@ -2,9 +2,11 @@ import "server-only";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import {
   computeSplit,
+  convertToTripPaise,
   eligibilityTime,
   formatMoney,
   inactiveReason,
+  rateToInput,
   type EngineContext,
   type EngineExpense,
   type EngineMember,
@@ -586,6 +588,17 @@ async function buildExpense(ctx: Ctx, id: string, f: ExpenseFields, previousOver
   const members = await ctx.members();
   const byId = new Map(members.map((m) => [m.id, m]));
   if (!byId.has(f.paidBy)) throw badRequest("The person who paid is not on this trip.");
+  if (f.fx) {
+    // The phone converts and shows the result before saving; the server checks the same
+    // integer arithmetic, so the split always uses exactly the amount the payer confirmed.
+    if (f.fx.currency === ctx.trip.currency) throw badRequest(`This trip is already in ${ctx.trip.currency}; no conversion needed.`);
+    const converted = convertToTripPaise(f.fx.amount, f.fx.rateMicro);
+    if (converted !== f.amount) {
+      throw badRequest(
+        `${formatMoney(f.fx.amount, f.fx.currency)} at ${rateToInput(f.fx.rateMicro)} is ${ctx.money(converted)}, not ${ctx.money(f.amount)}. Check the amount and rate.`,
+      );
+    }
+  }
   const unknown = (ids: string[]) => ids.filter((x) => !byId.has(x));
   const when = eligibilityTime(f.occurredAt, ctx.engine);
 
@@ -665,13 +678,16 @@ async function writeExpense(ctx: Ctx, e: EngineExpense, f: ExpenseFields, mode: 
   }
   // Sent as text and cast in SQL: a param typed jsonb would be JSON-encoded a second time by postgres.js.
   const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
+  const fx = f.fx ?? null;
   if (mode === "insert") {
     await ctx.sql`
       insert into expenses (id, trip_id, title, amount_paise, category, occurred_at, paid_by, split_type, participant_mode,
-        participants, exact_shares, share_weights, include_override, is_planned, stop_id, notes, created_by, updated_by)
+        participants, exact_shares, share_weights, include_override, is_planned, stop_id, notes, created_by, updated_by,
+        orig_currency, orig_amount, fx_rate_micro)
       values (${e.id}, ${ctx.trip.id}, ${e.title}, ${e.amount}, ${e.category}, ${e.occurredAt}::timestamptz, ${e.paidBy},
         ${e.splitType}, ${e.participantMode}, ${j(e.participants)}::text::jsonb, ${j(e.exactShares)}::text::jsonb, ${j(e.shareWeights)}::text::jsonb,
-        ${j(e.includeOverride)}::text::jsonb, ${f.isPlanned}, ${stopId}, ${f.notes ?? null}, ${ctx.caller.memberId}, ${ctx.caller.memberId})`;
+        ${j(e.includeOverride)}::text::jsonb, ${f.isPlanned}, ${stopId}, ${f.notes ?? null}, ${ctx.caller.memberId}, ${ctx.caller.memberId},
+        ${fx?.currency ?? null}, ${fx?.amount ?? null}, ${fx?.rateMicro ?? null})`;
   } else {
     await ctx.sql`
       update expenses set title = ${e.title}, amount_paise = ${e.amount}, category = ${e.category},
@@ -679,9 +695,15 @@ async function writeExpense(ctx: Ctx, e: EngineExpense, f: ExpenseFields, mode: 
         participant_mode = ${e.participantMode}, participants = ${j(e.participants)}::text::jsonb,
         exact_shares = ${j(e.exactShares)}::text::jsonb, share_weights = ${j(e.shareWeights)}::text::jsonb,
         include_override = ${j(e.includeOverride)}::text::jsonb, is_planned = ${f.isPlanned}, stop_id = ${stopId},
-        notes = ${f.notes ?? null}, updated_by = ${ctx.caller.memberId}, updated_at = now(), version = version + 1
+        notes = ${f.notes ?? null}, orig_currency = ${fx?.currency ?? null}, orig_amount = ${fx?.amount ?? null},
+        fx_rate_micro = ${fx?.rateMicro ?? null}, updated_by = ${ctx.caller.memberId}, updated_at = now(), version = version + 1
       where id = ${e.id}`;
   }
+}
+
+/** " (paid $45 at 92.73)" for an expense paid in another currency, for the activity feed. */
+function paidIn(f: ExpenseFields): string {
+  return f.fx ? ` (paid ${formatMoney(f.fx.amount, f.fx.currency)} at ${rateToInput(f.fx.rateMicro)})` : "";
 }
 
 async function expenseAdd(ctx: Ctx, input: Op<"expense.add">) {
@@ -698,7 +720,7 @@ async function expenseAdd(ctx: Ctx, input: Op<"expense.add">) {
   const payer = await memberName(ctx, e.paidBy);
   await ctx.log(
     "expense.add",
-    `${ctx.caller.name} added “${e.title}” · ${ctx.money(e.amount)}${payer !== ctx.caller.name ? ` (paid by ${payer})` : ""}`,
+    `${ctx.caller.name} added “${e.title}” · ${ctx.money(e.amount)}${paidIn(fields)}${payer !== ctx.caller.name ? ` (paid by ${payer})` : ""}`,
   );
   return { expenseId: e.id };
 }
@@ -716,7 +738,7 @@ async function expenseUpdate(ctx: Ctx, input: Op<"expense.update">) {
   }
   const e = await buildExpense(ctx, input.expenseId, input, row.includeOverride ?? []);
   await writeExpense(ctx, e, input, "update");
-  await ctx.log("expense.update", `${ctx.caller.name} edited “${e.title}” · ${ctx.money(e.amount)}`);
+  await ctx.log("expense.update", `${ctx.caller.name} edited “${e.title}” · ${ctx.money(e.amount)}${paidIn(input)}`);
   return null;
 }
 

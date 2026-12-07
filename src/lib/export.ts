@@ -1,5 +1,5 @@
 import type { Snapshot } from "./dto";
-import { analyseTrip, computeSplit, tripContext } from "./engine";
+import { analyseTrip, computeSplit, rateToInput, tripContext } from "./engine";
 import { CATEGORY_LABEL } from "./labels";
 import { tripDayOf, utcToWall } from "./time";
 import { engineInputs } from "./to-engine";
@@ -22,7 +22,7 @@ export function tripCsv(s: Snapshot): string {
 
   rows.push([`${s.trip.name}`, `${s.trip.startDate} to ${s.trip.endDate}`, `Currency: ${cur}`, s.trip.status === "closed" ? "Closed (final)" : "Open (balances so far)"]);
   rows.push([]);
-  rows.push(["Date & time", "Trip day", "Title", "Category", "Stop", "Fixed cost", `Amount (${cur})`, "Paid by", "Split", ...people.map((m) => `${m.name}'s share`), "Notes"]);
+  rows.push(["Date & time", "Trip day", "Title", "Category", "Stop", "Fixed cost", `Amount (${cur})`, "Paid in", "Paid by", "Split", ...people.map((m) => `${m.name}'s share`), "Notes"]);
   for (const e of [...s.expenses].sort((x, y) => x.occurredAt.localeCompare(y.occurredAt))) {
     const eng = expenses.find((x) => x.id === e.id)!;
     const split = computeSplit(eng, members, ctx);
@@ -35,13 +35,14 @@ export function tripCsv(s: Snapshot): string {
       e.stopId ? (stop.get(e.stopId) ?? "") : "",
       e.isPlanned ? "Yes" : "",
       amt(e.amount),
+      e.fx ? `${e.fx.currency} ${amt(e.fx.amount)} at ${rateToInput(e.fx.rateMicro)}` : cur,
       name.get(e.paidBy) ?? "",
       split.error ? `Not counted: ${split.error}` : e.splitType === "equal" ? "Equally" : e.splitType === "exact" ? "Exact amounts" : "By shares",
       ...people.map((m) => (split.shares.has(m.id) ? amt(split.shares.get(m.id)!) : "")),
       e.notes ?? "",
     ]);
   }
-  rows.push(["Total", "", "", "", "", "", amt(a.total), "", "", ...people.map((m) => amt(a.people.find((p) => p.memberId === m.id)?.consumed ?? 0)), ""]);
+  rows.push(["Total", "", "", "", "", "", amt(a.total), "", "", "", ...people.map((m) => amt(a.people.find((p) => p.memberId === m.id)?.consumed ?? 0)), ""]);
 
   rows.push([]);
   rows.push(["Person", `Paid (${cur})`, `Share (${cur})`, `Sent (${cur})`, `Received (${cur})`, `Balance (${cur})`, "Status"]);

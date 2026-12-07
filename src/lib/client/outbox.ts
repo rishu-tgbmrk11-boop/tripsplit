@@ -64,6 +64,7 @@ export function withOutbox(s: Snapshot, list: Queued[]): Snapshot {
         isPlanned: Boolean(o.isPlanned),
         stopId: o.stopId ?? null,
         notes: o.notes ?? null,
+        fx: o.fx ?? null,
         createdBy: q.memberId,
         updatedBy: q.memberId,
         version: 0,

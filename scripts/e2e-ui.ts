@@ -54,7 +54,7 @@ class Skip extends Error {}
 const ONLY = process.env.ONLY?.toLowerCase();
 
 async function check(name: string, fn: () => Promise<string>) {
-  if (ONLY && !name.toLowerCase().includes(ONLY)) return;
+  if (ONLY && !ONLY.split("|").some((w) => name.toLowerCase().includes(w))) return;
   try {
     const detail = await fn();
     results.push({ name, ok: true, detail });
@@ -590,6 +590,30 @@ async function main() {
     await until("settled", async () => /Everyone is settled up/.test(await asha.mainText()));
     await asha.shot("asha-circular");
     return `Asha → Bala → Chirag → Asha, ₹500 each: "Everyone is settled up." with no payments`;
+  });
+
+  await check("Bonus: an expense paid in US dollars is converted at a rate the payer confirms, and split in rupees", async () => {
+    await asha.tab("Route");
+    await asha.page.getByRole("button", { name: "Expense", exact: true }).click();
+    const d = asha.dialog;
+    await d.getByLabel("Currency", { exact: true }).selectOption("USD");
+    await fillExpense(asha, { amount: "45", title: "Museum tickets (USD)", category: "Other", only: ["Asha", "Bala"] });
+    const rate = d.getByLabel(/^Exchange rate/);
+    await until("rate suggested", async () => (await rate.inputValue()) !== "" || /No rate available/.test(await d.innerText()), 10000).catch(() => {});
+    const suggested = await rate.inputValue();
+    // Use a fixed rate so the expected rupee amount is exact.
+    await rate.fill("92.73");
+    await until("converted", async () => /= ₹4,172\.85/.test(await d.innerText()));
+    await asha.shot("asha-usd-sheet");
+    const pv = await preview(asha);
+    assert(/₹2,086\.4[23]/.test(pv), `preview ${pv}`);
+    await d.getByRole("button", { name: /^Add ₹4,172\.85/ }).click();
+    await asha.waitDialogGone();
+    await asha.tab("Expenses");
+    const row = (await asha.page.locator("main button", { hasText: "Museum tickets (USD)" }).innerText()).replace(/\s+/g, " ");
+    assert(/₹4,172\.85/.test(row) && /Paid \$45(\.00)? at 92\.73/.test(row), `row: ${row}`);
+    await asha.shot("asha-usd-expense");
+    return `rate suggested ${suggested || "(none, service unreachable)"}; at 92.73, $45 = ₹4,172.85, split ₹2,086.43 / ₹2,086.42; row shows "Paid $45.00 at 92.73"`;
   });
 
   // The installed app with no network (needs a production build: the dev server has no service worker).

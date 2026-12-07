@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CATEGORIES, MAX_AMOUNT_PAISE, SPLIT_TYPES } from "@/lib/engine";
+import { CATEGORIES, MAX_AMOUNT_PAISE, RATE_SCALE, SPLIT_TYPES, isCurrency } from "@/lib/engine";
 import { TRAVEL_MODES } from "@/lib/dto";
 
 export const id = z.string().trim().min(4).max(40).regex(/^[A-Za-z0-9_-]+$/, "Invalid id");
@@ -45,6 +45,14 @@ export const expenseFields = z.object({
   isPlanned: z.boolean().default(false),
   stopId: id.nullish(),
   notes,
+  /** Paid in another currency: what was paid, in that currency, and the confirmed rate. */
+  fx: z
+    .object({
+      currency: z.string().refine(isCurrency, "That currency isn't supported"),
+      amount: money,
+      rateMicro: z.number().int().min(1).max(1_000_000 * RATE_SCALE),
+    })
+    .nullish(),
 });
 
 export const createTripInput = z

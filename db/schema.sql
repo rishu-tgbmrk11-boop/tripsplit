@@ -104,6 +104,12 @@ create table if not exists expenses (
   deleted_at        timestamptz
 );
 create index if not exists expenses_trip_idx on expenses (trip_id);
+-- Paid in another currency: the amount as paid (hundredths) and the rate the payer confirmed
+-- (trip-currency units per 1 unit, x 1,000,000). amount_paise is the converted amount, and it is
+-- the only amount the splits and balances use.
+alter table expenses add column if not exists orig_amount bigint check (orig_amount > 0);
+alter table expenses add column if not exists orig_currency text;
+alter table expenses add column if not exists fx_rate_micro bigint check (fx_rate_micro > 0);
 
 -- Settle-up payments between members ("Riya paid Aman ₹1,700").
 create table if not exists transfers (

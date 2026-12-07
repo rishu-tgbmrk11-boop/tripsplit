@@ -81,8 +81,18 @@ export interface ExpenseDTO {
   version: number;
   createdAt: string;
   updatedAt: string;
+  /** Paid in another currency; `amount` is then the converted amount in the trip currency. */
+  fx?: ExpenseFx | null;
   /** Saved on this phone while offline, not on the server yet. */
   pending?: boolean;
+}
+
+export interface ExpenseFx {
+  currency: string;
+  /** Amount as paid, in hundredths of that currency. */
+  amount: number;
+  /** Trip-currency units per 1 unit of that currency, x 1,000,000. */
+  rateMicro: number;
 }
 
 export interface TransferDTO {

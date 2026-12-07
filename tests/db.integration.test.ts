@@ -123,6 +123,52 @@ describe("database", () => {
   });
 });
 
+describe("expenses paid in another currency", () => {
+  it("stores the original amount and rate, splits the converted amount, and refuses a wrong conversion", async () => {
+    const t = await startedTrip();
+    const riya = await join(t.code, "Riya");
+    const e = uid("e");
+    // $45.00 at 92.73 = ₹4,172.85 exactly (417285 paise), split ₹2,086.43 / ₹2,086.42.
+    await op(t.tripId, t.admin.token, equalExpense(e, "Museum tickets", 417285, t.admin.id, new Date().toISOString(), {
+      fx: { currency: "USD", amount: 4500, rateMicro: 92_730_000 },
+    }));
+    const s = await snap(t.tripId, t.admin.token);
+    const stored = s.expenses.find((x) => x.id === e)!;
+    expect(stored.amount).toBe(417285);
+    expect(stored.fx).toEqual({ currency: "USD", amount: 4500, rateMicro: 92_730_000 });
+    const shares = shareOf(s, e);
+    expect((shares.get(t.admin.id) ?? 0) + (shares.get(riya.id) ?? 0)).toBe(417285);
+    expect(s.activity[0].message).toMatch(/paid \$45(\.00)? at 92\.73/);
+
+    // The converted amount must match the rate exactly; the server never trusts a rounded guess.
+    await expectApiError(
+      op(t.tripId, t.admin.token, equalExpense(uid("e"), "Dinner", 417300, t.admin.id, new Date().toISOString(), {
+        fx: { currency: "USD", amount: 4500, rateMicro: 92_730_000 },
+      })),
+      400,
+      /Check the amount and rate/,
+    );
+    // Same currency as the trip: no conversion.
+    await expectApiError(
+      op(t.tripId, t.admin.token, equalExpense(uid("e"), "Tea", 1000, t.admin.id, new Date().toISOString(), {
+        fx: { currency: "INR", amount: 1000, rateMicro: 1_000_000 },
+      })),
+      400,
+    );
+
+    // Editing it back to rupees clears the foreign amount.
+    await op(t.tripId, t.admin.token, {
+      ...equalExpense(e, "Museum tickets", 400000, t.admin.id, stored.occurredAt),
+      op: "expense.update",
+      expenseId: e,
+      version: stored.version,
+      fx: null,
+    });
+    const s2 = await snap(t.tripId, t.admin.token);
+    expect(s2.expenses.find((x) => x.id === e)).toMatchObject({ amount: 400000, fx: null });
+  });
+});
+
 describe("trip creation and joining", () => {
   it("creates a trip with origin, destination, a leg, an admin and an invite code", async () => {
     const t = await startedTrip();

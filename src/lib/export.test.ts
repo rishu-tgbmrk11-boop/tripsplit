@@ -42,14 +42,14 @@ describe("spreadsheet export", () => {
   const lines = csv.replace(/^﻿/, "").trim().split("\r\n");
 
   it("has one row per expense with each person's share, adding up to the total", () => {
-    expect(lines[2]).toBe("Date & time,Trip day,Title,Category,Stop,Fixed cost,Amount (INR),Paid by,Split,Aman's share,Riya's share,Karan's share,Neha's share,Notes");
-    expect(lines[3]).toBe("2026-12-01 14:00,1,Jaipur hotel,Stay,Jaipur,Yes,9000.00,Aman,Equally,3000.00,3000.00,3000.00,,");
+    expect(lines[2]).toBe("Date & time,Trip day,Title,Category,Stop,Fixed cost,Amount (INR),Paid in,Paid by,Split,Aman's share,Riya's share,Karan's share,Neha's share,Notes");
+    expect(lines[3]).toBe("2026-12-01 14:00,1,Jaipur hotel,Stay,Jaipur,Yes,9000.00,INR,Aman,Equally,3000.00,3000.00,3000.00,,");
     // Quotes and commas are escaped; Neha (joined Day 4) has no share of the Day 2 dinner.
-    expect(lines[4]).toBe('2026-12-02 20:30,2,"Dinner, ""Chokhi Dhani""",Food,Jaipur,,2400.00,Riya,Equally,800.00,800.00,800.00,,');
+    expect(lines[4]).toBe('2026-12-02 20:30,2,"Dinner, ""Chokhi Dhani""",Food,Jaipur,,2400.00,INR,Riya,Equally,800.00,800.00,800.00,,');
     // A title that looks like a formula is neutralised.
     expect(lines[5]).toContain(",'=Scooter rental,Transport,");
     expect(lines[5]).toContain(",300.00,300.00,300.00,300.00,");
-    expect(lines[6]).toBe("Total,,,,,,12600.00,,,4100.00,4100.00,4100.00,300.00,");
+    expect(lines[6]).toBe("Total,,,,,,12600.00,,,,4100.00,4100.00,4100.00,300.00,");
   });
 
   it("ends with balances and the minimised settlement", () => {

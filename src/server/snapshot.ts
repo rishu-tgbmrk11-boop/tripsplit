@@ -45,7 +45,8 @@ export async function loadSnapshot(sql: Tx, tripId: string, me: { memberId: stri
                split_type as "splitType", participant_mode as "participantMode", participants,
                exact_shares as "exactShares", share_weights as "shareWeights", include_override as "includeOverride",
                is_planned as "isPlanned", stop_id as "stopId", notes, created_by as "createdBy",
-               updated_by as "updatedBy", version, created_at as "createdAt", updated_at as "updatedAt"
+               updated_by as "updatedBy", version, created_at as "createdAt", updated_at as "updatedAt",
+               orig_currency as "origCurrency", orig_amount as "origAmount", fx_rate_micro as "fxRateMicro"
         from expenses where trip_id = ${tripId} and deleted_at is null) e) as expenses,
       (select coalesce(json_agg(x order by x."occurredAt" desc), '[]'::json) from (
         select id, from_member as "fromId", to_member as "toId", amount_paise as amount, occurred_at as "occurredAt",
@@ -123,6 +124,9 @@ export async function loadSnapshot(sql: Tx, tripId: string, me: { memberId: stri
     createdBy: (e.createdBy as string) ?? null,
     updatedBy: (e.updatedBy as string) ?? null,
     version: Number(e.version),
+    fx: e.origCurrency
+      ? { currency: e.origCurrency as string, amount: Number(e.origAmount), rateMicro: Number(e.fxRateMicro) }
+      : null,
     createdAt: iso(e.createdAt),
     updatedAt: iso(e.updatedAt),
   }));
