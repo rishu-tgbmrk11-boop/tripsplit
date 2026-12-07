@@ -1,0 +1,30 @@
+# deps
+node_modules/
+.pnp
+.pnp.js
+
+# next / build
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# env + secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+.vercel/
+.secrets/
+
+# logs / os
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+
+# test output
+coverage/
+playwright-report/
+test-results/
