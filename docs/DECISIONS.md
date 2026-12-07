@@ -71,3 +71,27 @@ Short notes on the choices that shaped TripSplit, why they were made, and what t
 - **Decision:** the transaction that bumps `trips.rev` also calls `pg_notify('trip_rev', '<trip>:<rev>')`. Each server instance holds one `LISTEN` connection (a direct Neon connection; the pooled one can't listen) shared by all open streams on it. Every open phone reads `/api/trips/:id/events` (server-sent events, read with `fetch` so the token goes in a header, not the URL) and fetches the new snapshot as soon as a revision arrives. The 3-second polling from decision 6 stays as the fallback and slows to every 30 s while the live connection is up.
 - **Why:** the PS lists real-time sync as a bonus, and two people at a dinner table should see each other's expense appear instantly. NOTIFY is delivered only on commit, so a refused or rolled-back change is never announced. Server-sent events need no extra service or account and work on Vercel functions.
 - **Cost:** a stream holds a function open for up to 4 minutes (Hobby allows 5) before the phone reconnects, and phones drop it in the background. Each stream also re-checks the revision every 10 s in case a notification was lost during a reconnect.
+
+## 17. "Now" is the server's clock, to the second
+- **Decision:** when a new expense is added at "now", or someone joins or leaves "now", the phone sends no time and the server stamps it. Times typed by hand stay minute-precision.
+- **Why:** the four-phone browser test found two real bugs: if Neha joined at, say, 10:30:41 and the scooter was added in the same minute, the expense was stored as 10:30:00, before her join, so she wasn't charged; leaving "now" had the mirror problem. One clock with seconds fixes both, and it is the same clock that records joins and exits.
+
+## 18. One static page serves every trip URL
+- **Decision:** `next.config.ts` rewrites `/t/:id` to a static `/trip` page, and the trip app reads the id from the address bar in the browser.
+- **Why:** with `cacheComponents`, a dynamic route's first load needs a second request to the server for its content, which fails with no network and left the installed app blank offline. Every trip page is now the same static document (all data comes from the API anyway), so the service worker can serve any saved trip offline from one cached copy.
+
+## 19. Service worker: network first for pages, cache first for built files, never the API
+- **Decision:** pages are fetched from the network and the copy is saved; offline, the saved copy is used. Hashed `/_next/static` files are cache-first. The API, the live stream, Next.js router payloads and other sites are never cached. The trip data offline comes from the app's own saved snapshot per trip and person, and offline adds go through the outbox (decision 13).
+- **Why:** online, nobody should ever see stale code or data; offline, the app must still open. Keeping the API out of the cache means money data is never served from an old copy by mistake.
+
+## 20. Road distances from OSRM, fetched by the phone, one at a time
+- **Decision:** each phone asks the public OSRM server for each consecutive pair of stops with coordinates, one request at a time with a 1.1 s gap (its usage policy), an 8 s timeout, and keeps the answer on the phone. Car time is OSRM's; bus is ×1.35 + 20 min, scooter ×1.15, auto at 25 km/h and walking at 4.5 km/h over the road distance.
+- **Why:** a straight line with a fixed road factor can be far off on winding or indirect roads; the routed road is what people actually drive. No key or server cost, and if OSRM is slow or down the leg quietly keeps the old estimate, labelled as such.
+
+## 21. Foreign-currency expenses: the person confirms the rate, integer maths converts
+- **Decision:** an expense can be typed in another currency. The phone suggests the latest ECB rate (Frankfurter; AED and NPR by their pegs), the payer can change it, and the converted amount is `round(amount × rate)` in exact integer arithmetic (rate stored × 1,000,000, BigInt, half away from zero). The server recomputes the conversion and refuses the expense if it doesn't match to the paisa. The original amount, currency and rate are stored with the expense; the converted amount is the only one the engine uses.
+- **Why:** Indian groups often have a leg abroad or pay a booking in dollars. A suggested rate saves looking it up, but the rate you actually paid (card markup, exchange counter) is the one that should count, so it is never applied without the person seeing it. No float or AI touches the converted money.
+
+## 22. Place search ranks cities first, without a map bias
+- **Decision:** Photon is asked for 15 results with no location bias, then cities, towns, states and countries come first, Indian places first among equals.
+- **Why:** with a bias towards the middle of India, typing "Udaipur" offered only villages and districts in Madhya Pradesh, so road times were nonsense. The browser test caught it on the live map.

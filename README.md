@@ -87,6 +87,8 @@ In the demo, Neha joins on Day 4 at 10:30. She is not charged for the Jaipur hot
 
 Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The same script also checks every Section 4 requirement that can be tested over HTTP (trip fields and currency, invites and roles, sync between people, stop editing and every travel mode, exact splits and fixed costs, closing and settling, and that only the payer or receiver can record or undo a payment while the other phones see it), and times the real-time push: another person's open connection hears each change 150 to 350 ms after it is sent. The last live run passed 18/18.
 
+A second script drives the real UI in Chrome as four phones at once (Aman, Riya, Karan and Neha, each with their own session) and plays the Rajasthan trip through every Section 4 requirement and Section 5 case by tapping, typing and reading the screen, plus the bonus features (currency conversion, the installed app opening with no network). It measures how long each change takes to show up on the other phones (usually 200 to 500 ms) and saves screenshots. Run it with `npx tsx scripts/e2e-ui.ts https://tripsplit-gilt.vercel.app`. The last live run passed 20/20.
+
 | Scenario | What TripSplit does | Verified by |
 |---|---|---|
 | Person joins mid-trip | Join time recorded by the server. Earlier expenses skip them; only an admin can include them explicitly (member attempt gets 403). | Engine tests, DB tests, live script |
@@ -96,6 +98,7 @@ Every case is covered three times: engine unit tests, database integration tests
 | Amounts that don't divide evenly | Integer paise, payer-first remainder: ₹100/3 = 33.34 + 33.33 + 33.33; ₹0.01/3 = 0.01 + 0 + 0. Shares always sum to the total. | Property tests (random amounts), DB tests, live script |
 | Circular debts (A→B→C→A) | Net balances cancel; the plan has 0 payments. Uneven cycles shrink to the minimum. | Engine tests, DB tests, live script |
 | Two people editing at the same time | Every write locks the trip row in a transaction and checks the record's `version`. The second stale edit gets a 409 and the app reloads the latest data and says so; nothing is half-written. Adds use client-generated ids, so a double-tap or retry is saved once. | DB tests (parallel updates: one 200, one 409; 20 parallel adds all saved), live script |
+| Two people at the same moment (joining, leaving "now") | "Now" is stamped by the server's clock to the second, so an expense added right after someone joins includes them and one added right before someone leaves still charges them. | DB tests, UI test on four phones |
 | New stop added between two stops | Stops are ordered by fractional-index keys under the trip lock; the old journey splits in two and keeps its mode. Every phone gets the same order. | DB tests (concurrent inserts), live script |
 | Travel mode changed between two stops | Mode is stored per journey (from-stop, to-stop), versioned; only that journey changes, and a stale change gets a 409. | DB tests, live script |
 
@@ -105,7 +108,12 @@ The live script also checks the Section 9 demo numbers: total ₹12,600; Aman pa
 
 All of these work on the live site.
 
-- **Real-time sync (the PS Section 4.1 bonus).** Changes appear on every other open phone the moment they are saved, pushed over server-sent events from a Postgres `NOTIFY`, with a green **Live** dot in the header. The live check measures it on the deployed site.
+- **Real-time sync (the PS Section 4.1 bonus).** Changes appear on every other open phone the moment they are saved, pushed over server-sent events from a Postgres `NOTIFY`, with a green **Live** dot in the header. The live checks measure it on the deployed site: 200 to 500 ms from one phone's save to the other phones' screens.
+- **Live change alerts.** When someone else adds an expense, changes the route or records a payment, the other phones get a toast ("Riya added Dinner at Chokhi Dhani · ₹2,400") and the bell shows how many changes you haven't seen yet.
+- **Installable app that works with no network.** Add TripSplit to the home screen (Android install button, iPhone "Add to Home Screen" hint). A trip opened once on that phone opens again with no signal at all, from its saved copy, and expenses and payments added offline sync by themselves when the phone is back online.
+- **Expenses paid in another currency.** Pick the currency next to the amount (say $45 for museum tickets in a trip kept in rupees). Today's European Central Bank rate is suggested (UAE dirham and Nepalese rupee by their official pegs), you change it to the rate you actually got, and the app shows "= ₹4,172.85" before saving. The conversion is exact integer arithmetic, checked again on the server; everyone splits the rupee amount, and the expense keeps "Paid $45.00 at 92.73" for everyone to see.
+- **Real road distance and time.** Road journeys (car, bus, scooter, auto, walking) use the real road distance and driving time from OpenStreetMap routing (OSRM), and the map draws the actual road. Trains, flights and ferries, or any journey when routing is unreachable, fall back to the straight-line estimate, labelled as such.
+- **Spreadsheet export.** Download the whole trip as a CSV that opens in Excel or Google Sheets: every expense with each person's share, totals, balances, payments and the settlement plan, from the same engine as the screens.
 
 The next three are aimed at what actually goes wrong on Indian group trips: bills pile up as paper, the network drops on trains and highways, and chasing friends for money is awkward.
 
@@ -115,7 +123,7 @@ The next three are aimed at what actually goes wrong on Indian group trips: bill
 
 - **Pre-filled demo with an "act as" switcher:** a private copy of the Section 9 Rajasthan trip per visitor, switchable between all four people.
 - **Sign in on another device** with a QR or link (token kept in the URL fragment, never sent to the server in the address); admins can rescue someone who lost their phone.
-- **Route map:** OpenStreetMap with numbered stops and a line per journey, styled by travel mode.
+- **Route map:** OpenStreetMap with numbered stops and a line per journey (the real road for road journeys), styled by travel mode.
 - **Travel estimates:** distance, travel time and CO₂ for every journey, and route totals.
 - **AI stop guide:** "Places & local food" on every stop, from Google Gemini (several models asked in parallel, results cached per place). If Gemini is slow, rate-limited or down, a built-in guide for popular Indian destinations or general tips is shown instead, so the feature never breaks the app. Suggestions only: AI never touches money.
 - **UPI settle-up:** `upi://pay` deep link and QR per payment, then mark as paid by UPI or cash.
@@ -136,7 +144,8 @@ The next three are aimed at what actually goes wrong on Indian group trips: bill
 - **Next.js 16 (App Router) + React 19 + TypeScript**, Tailwind CSS v4, lucide-react icons, sonner toasts, recharts charts, react-leaflet with OpenStreetMap tiles, qrcode.
 - **PostgreSQL** via postgres.js: Neon (Singapore) in production, Docker locally. zod validates every request.
 - **Vercel**, Singapore region (`sin1`), next to the database.
-- **Google Gemini API** (optional) for the stop guide; Photon (Komoot) for place search.
+- **Google Gemini API** (optional) for the stop guide and bill scanning; Photon (Komoot) for place search; OSRM (OpenStreetMap routing) for road distances; Frankfurter (ECB reference rates) for suggested exchange rates. All are called from the phone or server with no key except Gemini, and the app works without any of them.
+- A **service worker** and web app manifest make it installable and let saved trips open offline.
 - **Vitest + fast-check** for unit, property and database tests; tsx for scripts.
 
 Project layout:
@@ -148,7 +157,7 @@ src/app/api/        HTTP routes: trips, join, ops, guide, scan, demo, health
 src/components/     UI: home, join, trip tabs (route, expenses, people, balances)
 db/schema.sql       idempotent schema
 tests/              database integration tests
-scripts/            migrate.mts, verify-live.ts
+scripts/            migrate.mts, verify-live.ts (API checks), e2e-ui.ts (four-phone browser test)
 docs/               decisions log, demo script, screenshots
 ```
 
@@ -198,16 +207,16 @@ See `.env.example`. No key is committed.
 
 ## Declared libraries and boilerplate
 
-The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ESLint). Everything else was written during the event. Open-source libraries used: next, react, react-dom, tailwindcss, postgres (postgres.js), zod, recharts, leaflet, react-leaflet, lucide-react, sonner, qrcode, nanoid, fractional-indexing, server-only, vitest, fast-check, tsx, eslint. External services: Neon, Vercel, OpenStreetMap tiles, Photon geocoding, Google Gemini API.
+The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ESLint). Everything else was written during the event. Open-source libraries used: next, react, react-dom, tailwindcss, postgres (postgres.js), zod, recharts, leaflet, react-leaflet, lucide-react, sonner, qrcode, nanoid, fractional-indexing, server-only, vitest, fast-check, tsx, eslint, playwright-core (browser test only). External services: Neon, Vercel, OpenStreetMap tiles, Photon geocoding, OSRM routing, Frankfurter exchange rates, Google Gemini API.
 
 ## Known limitations
 
 - **No passwords.** Identity is a device token saved in the browser when you create or join a trip. To use a second device, make a sign-in link (QR) from your card on the People tab; if someone loses their phone, an admin can make one for them. Anyone holding such a link can act as that person, so the app says to share it only with them.
 - **Live sync needs the app open on screen.** Phones close the live connection when the app goes to the background and reconnect (and catch up) as soon as it's opened again. Each connection lasts up to 4 minutes on Vercel's Hobby plan and then reconnects by itself; while it is down the app checks every 3 seconds.
-- **One currency per trip.** Expenses in other currencies need converting by hand.
-- **Travel times and CO₂ are estimates** from straight-line distance with a per-mode road factor and average speed, not live routing or timetables.
+- **One trip currency.** Expenses paid in other currencies are converted into it at the rate the payer confirms when adding them; balances and settlement are always in the trip currency. The suggested rate is the latest ECB reference rate, not a card or exchange-counter rate, and there is no suggestion for the Sri Lankan rupee (type the rate).
+- **Travel times are estimates.** Road journeys use OSRM's driving time (bus, scooter, auto and walking times are scaled from it), not live traffic; trains, flights and ferries use straight-line distance with average speeds, not timetables. CO₂ figures are per-km averages.
 - **The AI guide and bill scanning depend on Gemini's free tier**, which is often overloaded. The built-in guide covers Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Agra and Goa, and other places get general tips; if a bill can't be read, you type it in.
-- **Offline mode needs the trip to be open already.** There is no installable offline app shell (service worker), so a phone that loads the page with no network sees the browser's offline page. Only adding expenses and recording payments work offline; editing and route changes need a connection.
+- **Offline mode works for trips opened before on that phone.** A trip never opened on the phone needs a connection the first time. Offline, adding expenses and recording payments work; editing, deleting and route changes need a connection (replaying them later could overwrite someone else's newer change).
 - **Provably minimal settlement up to 18 people** with non-zero balances; larger groups get a greedy plan with at most n - 1 payments.
 - Demo copies are deleted after 3 days without changes.
 
