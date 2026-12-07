@@ -1,5 +1,5 @@
 "use client";
-import { Copy, Crown, LogOut, MessageCircle, QrCode, RefreshCw, Settings, Share2, UserPlus } from "lucide-react";
+import { Copy, Crown, LogOut, MessageCircle, QrCode, RefreshCw, Settings, Share2, Smartphone, UserPlus } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -280,6 +280,8 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
           </>
         )}
 
+        {canEdit && <DeviceLink member={member} />}
+
         {t.isAdmin && !t.closed && (
           <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
             <p className="text-sm font-semibold">Admin</p>
@@ -334,6 +336,68 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
         {err && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * A link (and QR) that signs another device in as this person: your laptop, a new phone, or a
+ * friend who lost theirs (admins only for other people; the server enforces that).
+ */
+function DeviceLink({ member }: { member: MemberDTO }) {
+  const t = useT();
+  const isSelf = member.id === t.me.id;
+  const [link, setLink] = useState<string | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function make() {
+    setBusy(true);
+    try {
+      const r = await t.run<{ token: string; memberId: string }>({ op: "member.deviceLink", memberId: member.id });
+      const url = `${window.location.origin}/t/${t.s.trip.id}#as=${r.memberId}&k=${r.token}`;
+      setLink(url);
+      setQr(await QRCode.toDataURL(url, { margin: 1, width: 220 }).catch(() => null));
+    } catch {
+      /* toast already shown */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
+      <p className="flex items-center gap-1.5 text-sm font-semibold">
+        <Smartphone className="size-4 text-brand-600" /> {isSelf ? "Use TripSplit on another device" : `Sign ${member.name} in on a new phone`}
+      </p>
+      <p className="text-xs text-zinc-500">
+        {isSelf
+          ? "Open the trip as you on your laptop or a second phone. No password needed."
+          : `Lost their phone or cleared the browser? Send ${member.name} this link and they're back in as themselves.`}
+      </p>
+      {!link ? (
+        <Button variant="secondary" size="sm" className="mt-2" loading={busy} disabled={busy} onClick={make}>
+          <QrCode className="size-4" /> Make a sign-in link
+        </Button>
+      ) : (
+        <div className="mt-2 space-y-2">
+          {qr && (
+            <div className="flex justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={qr} alt={`Sign-in QR code for ${member.name}`} className="size-44 rounded-xl ring-1 ring-zinc-200" />
+            </div>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied"), () => {})}
+          >
+            <Copy className="size-4" /> Copy link
+          </Button>
+          <p className="text-[11px] text-amber-700">Anyone with this link can act as {member.name} on this trip, so only send it to {isSelf ? "yourself" : member.name}.</p>
+        </div>
+      )}
+    </div>
   );
 }
 

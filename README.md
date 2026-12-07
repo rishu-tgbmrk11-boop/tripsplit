@@ -109,6 +109,7 @@ All of these work on the live site. The first three are aimed at what actually g
 - **WhatsApp reminders.** Every settle-up payment has "Remind Karan on WhatsApp" with the amount, the payee's UPI ID and a link back to the trip, so nobody has to type the awkward message.
 
 - **Pre-filled demo with an "act as" switcher:** a private copy of the Section 9 Rajasthan trip per visitor, switchable between all four people.
+- **Sign in on another device** with a QR or link (token kept in the URL fragment, never sent to the server in the address); admins can rescue someone who lost their phone.
 - **Route map:** OpenStreetMap with numbered stops and a line per journey, styled by travel mode.
 - **Travel estimates:** distance, travel time and CO₂ for every journey, and route totals.
 - **AI stop guide:** "Places & local food" on every stop, from Google Gemini (several models asked in parallel, results cached per place). If Gemini is slow, rate-limited or down, a built-in guide for popular Indian destinations or general tips is shown instead, so the feature never breaks the app. Suggestions only: AI never touches money.
@@ -195,7 +196,7 @@ The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ES
 
 ## Known limitations
 
-- **No passwords.** Identity is a device token saved in the browser when you create or join a trip. Clearing site data or switching phones means joining again (a new name), unless an admin added you by name and you haven't claimed it yet.
+- **No passwords.** Identity is a device token saved in the browser when you create or join a trip. To use a second device, make a sign-in link (QR) from your card on the People tab; if someone loses their phone, an admin can make one for them. Anyone holding such a link can act as that person, so the app says to share it only with them.
 - **Sync is polling every 3 seconds**, not websockets. It is cheap and survives serverless cold starts, but changes take up to 3 seconds to appear.
 - **One currency per trip.** Expenses in other currencies need converting by hand.
 - **Travel times and CO₂ are estimates** from straight-line distance with a per-mode road factor and average speed, not live routing or timetables.

@@ -37,7 +37,7 @@ Short notes on the choices that shaped TripSplit, why they were made, and what t
 ## 8. Device identity instead of accounts
 - **Decision:** creating or joining a trip returns a random bearer token stored in the browser. No sign-up, passwords or emails.
 - **Why:** friends join from a WhatsApp link in seconds, which matters more for a group trip than full accounts in a 1-day build. Admins can pre-add names that people claim once.
-- **Cost:** a new phone or cleared browser means joining again. Listed as a limitation.
+- **Cost:** a new phone or cleared browser loses the token. Mitigated with sign-in links: a member can make a QR/link for their own second device, and an admin can make one for someone who lost their phone. The token rides in the URL fragment (`#as=…&k=…`), which browsers don't send to the server, and is removed from the address bar once stored.
 
 ## 9. A fresh demo trip per visitor
 - **Decision:** "Open the Rajasthan demo trip" creates a private copy of the Section 9 scenario with dates relative to today (today is Day 6), stores tokens for all four people, and shows an "act as" switcher.

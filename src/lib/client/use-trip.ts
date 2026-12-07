@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { Snapshot } from "@/lib/dto";
 import { api, ClientError, errorMessage } from "./api";
 import { loadOutbox, QUEUEABLE, saveOutbox, withOutbox, type Queued } from "./outbox";
-import { getSession, setTripName, switchMember, tokenFor, type TripSession } from "./session";
+import { getSession, saveSession, setTripName, switchMember, tokenFor, type TripSession } from "./session";
 
 const POLL_MS = 3000;
 
@@ -112,6 +112,15 @@ export function useTrip(tripId: string) {
 
   // Load the device session for this trip.
   useEffect(() => {
+    // Sign-in link made on another device: /t/<id>#as=<memberId>&k=<token>. The token sits in
+    // the URL fragment, which browsers never send to the server; it is stored and removed.
+    const h = new URLSearchParams(window.location.hash.slice(1));
+    const as = h.get("as");
+    const k = h.get("k");
+    if (as && k) {
+      saveSession({ tripId, memberId: as, tokens: { [as]: k } });
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
     const s = getSession(tripId);
     sessionRef.current = s;
     setSession(s);
