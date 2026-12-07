@@ -27,7 +27,7 @@ const TABS: { id: TabId; label: string; icon: typeof Route }[] = [
 
 export function TripApp() {
   const { id } = useParams<{ id: string }>();
-  const { session, snapshot: s, status, error, offline, pendingCount, run, actAs } = useTrip(id);
+  const { session, snapshot: s, status, error, offline, live, pendingCount, run, actAs } = useTrip(id);
   const [tab, setTabState] = useState<TabId>("route");
   const [expenseSheet, setExpenseSheet] = useState<{ open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO> }>({ open: false, expense: null });
   const [activityOpen, setActivityOpen] = useState(false);
@@ -128,6 +128,15 @@ export function TripApp() {
               <h1 className="truncate text-lg font-bold leading-tight">{s.trip.name}</h1>
               <p className="text-xs text-zinc-500">
                 {formatPlainDate(s.trip.startDate)} – {formatPlainDate(s.trip.endDate)} · <span className={cx(ctx.closed ? "text-rose-600" : "text-brand-600", "font-medium")}>{when}</span>
+                {live && (
+                  <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-[11px] font-medium text-emerald-700" title="Changes from other phones appear instantly">
+                    <span className="relative flex size-1.5">
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />
+                    </span>
+                    Live
+                  </span>
+                )}
               </p>
             </div>
             <button onClick={() => setActivityOpen(true)} className="relative rounded-full p-2 text-zinc-600 hover:bg-zinc-200/60" aria-label="Activity">

@@ -14,6 +14,7 @@ import { db } from "@/server/db";
 import { createDemoTrip } from "@/server/demo";
 import { ApiError } from "@/server/errors";
 import { runOp } from "@/server/ops";
+import { closeRealtime, subscribe } from "@/server/realtime";
 import { loadSnapshot } from "@/server/snapshot";
 import { createTrip, joinTrip, previewJoin } from "@/server/trips";
 import { requireMember } from "@/server/auth";
@@ -34,6 +35,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeRealtime();
   if (created.length) await db()`delete from trips where id in ${db()(created)}`;
   await db().end({ timeout: 5 });
   globalThis.__tripsplitSql = undefined;
@@ -379,6 +381,29 @@ describe("Section 5: circular debts", () => {
     s = await snap(t.tripId, t.admin.token);
     expect(s.transfers).toHaveLength(1);
     expect(s.transfers[0].createdBy).toBe(karan.id);
+  });
+});
+
+describe("Live sync", () => {
+  it("a change is pushed to listeners as soon as it commits, and a refused change is not", async () => {
+    const t = await startedTrip();
+    const riya = await join(t.code, "Riya");
+    const heard: number[] = [];
+    const sub = await subscribe(t.tripId, (rev) => heard.push(rev));
+    try {
+      expect(sub.live).toBe(true);
+      const before = (await snap(t.tripId, riya.token)).trip.rev;
+      const sent = Date.now();
+      await op(t.tripId, t.admin.token, equalExpense(uid("e"), "Chai", 6000, t.admin.id, new Date().toISOString()));
+      while (!heard.length && Date.now() - sent < 3000) await new Promise((r) => setTimeout(r, 20));
+      expect(heard).toEqual([before + 1]);
+      // A change the server refuses rolls back: nothing is announced.
+      await expectApiError(op(t.tripId, riya.token, { op: "trip.close" }), 403);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(heard).toEqual([before + 1]);
+    } finally {
+      sub.stop();
+    }
   });
 });
 

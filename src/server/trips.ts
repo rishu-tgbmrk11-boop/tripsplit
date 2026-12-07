@@ -5,6 +5,7 @@ import { wallToUtcIso } from "@/lib/time";
 import { createSession, hashToken, newId, newInviteCode } from "./auth";
 import { db, type Tx } from "./db";
 import { badRequest, conflict, notFound } from "./errors";
+import { bumpRev } from "./realtime";
 import { createTripInput, joinInput } from "./validation";
 
 function validTimeZone(tz: string): boolean {
@@ -127,7 +128,7 @@ export async function joinTrip(code: string, body: unknown) {
       await tx`insert into activity (trip_id, member_id, kind, message) values (${trip.id}, ${memberId}, 'member.join', ${`${name} joined the trip`})`;
     }
     const token = await createSession(tx, trip.id, memberId);
-    await tx`update trips set rev = rev + 1, updated_at = now() where id = ${trip.id}`;
+    await bumpRev(tx, trip.id);
     return { tripId: trip.id, memberId, token };
   });
 }

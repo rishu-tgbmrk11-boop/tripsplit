@@ -7,13 +7,17 @@ import { loadOutbox, QUEUEABLE, saveOutbox, withOutbox, type Queued } from "./ou
 import { getSession, saveSession, setTripName, switchMember, tokenFor, type TripSession } from "./session";
 
 const POLL_MS = 3000;
+/** While the live connection is up, polling is only a slow safety net. */
+const LIVE_POLL_MS = 30_000;
 
 export type TripStatus = "loading" | "ready" | "no-session" | "error";
 
 /**
- * Loads a trip and keeps it in sync. Every open screen polls the server with the trip's
- * revision number; the server answers "unchanged" cheaply, or with the full snapshot when
- * anyone changed anything. Every change goes through `run`, which returns the fresh snapshot.
+ * Loads a trip and keeps it in sync. Each open screen holds a live connection
+ * (/api/trips/:id/events) that announces the trip's new revision the moment anyone changes it,
+ * and then fetches the new snapshot. If that connection is down, the screen polls every 3 s with
+ * its revision number instead; the server answers "unchanged" cheaply, or with the full snapshot.
+ * Every change goes through `run`, which returns the fresh snapshot.
  */
 export function useTrip(tripId: string) {
   const [session, setSession] = useState<TripSession | null>(null);
@@ -21,6 +25,9 @@ export function useTrip(tripId: string) {
   const [status, setStatus] = useState<TripStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [live, setLive] = useState(false);
+  const liveRef = useRef(false);
+  const lastPoll = useRef(0);
   const revRef = useRef<number | null>(null);
   const sessionRef = useRef<TripSession | null>(null);
   // Changes made while offline, waiting to be sent (see outbox.ts).
@@ -137,7 +144,10 @@ export function useTrip(tripId: string) {
     refresh(true);
     const tick = () => {
       if (outboxRef.current.length) void flush();
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState !== "visible") return;
+      if (liveRef.current && Date.now() - lastPoll.current < LIVE_POLL_MS) return;
+      lastPoll.current = Date.now();
+      refresh();
     };
     const id = window.setInterval(tick, POLL_MS);
     const onVis = () => tick();
@@ -151,6 +161,80 @@ export function useTrip(tripId: string) {
       window.removeEventListener("online", onVis);
     };
   }, [token, refresh, flush]);
+
+  // Live connection: server-sent events read with fetch (EventSource can't send the token header).
+  useEffect(() => {
+    if (!token) return;
+    let stopped = false;
+    let ctrl: AbortController | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let fails = 0;
+    const mark = (v: boolean) => {
+      liveRef.current = v;
+      setLive(v);
+    };
+    const connect = async () => {
+      if (stopped || ctrl || document.visibilityState !== "visible" || !navigator.onLine) return;
+      const tk = tokenFor(sessionRef.current);
+      if (!tk) return;
+      const mine = (ctrl = new AbortController());
+      try {
+        const res = await fetch(`/api/trips/${tripId}/events`, {
+          headers: { authorization: `Bearer ${tk}`, accept: "text/event-stream" },
+          cache: "no-store",
+          signal: mine.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`events ${res.status}`);
+        mark(true);
+        fails = 0;
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+          let end: number;
+          while ((end = buf.indexOf("\n\n")) >= 0) {
+            const block = buf.slice(0, end);
+            buf = buf.slice(end + 2);
+            const data = block.split("\n").find((l) => l.startsWith("data:"));
+            const rev = data ? Number(data.slice(5).trim()) : NaN;
+            if (Number.isFinite(rev) && (revRef.current == null || rev > revRef.current)) void refresh();
+          }
+        }
+      } catch {
+        if (!mine.signal.aborted) fails++;
+      } finally {
+        if (ctrl === mine) ctrl = null;
+        mark(false);
+      }
+      // The server ends each stream after a few minutes: reconnect straight away. After errors,
+      // back off (1 s, 2 s, 4 s ... 30 s) while the 3-second polling keeps the screen current.
+      if (!stopped) retry = setTimeout(connect, fails ? Math.min(30_000, 500 * 2 ** Math.min(fails, 6)) : 200);
+    };
+    const onChange = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        clearTimeout(retry);
+        void connect();
+      } else {
+        ctrl?.abort(); // phones drop background connections anyway; reopen when back
+      }
+    };
+    void connect();
+    document.addEventListener("visibilitychange", onChange);
+    window.addEventListener("online", onChange);
+    window.addEventListener("offline", onChange);
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      ctrl?.abort();
+      document.removeEventListener("visibilitychange", onChange);
+      window.removeEventListener("online", onChange);
+      window.removeEventListener("offline", onChange);
+      mark(false);
+    };
+  }, [token, tripId, refresh]);
 
   /** Apply one change. Throws (after showing a toast) if the server refused it. */
   const run = useCallback(
@@ -201,5 +285,5 @@ export function useTrip(tripId: string) {
 
   const view = useMemo(() => (snapshot ? withOutbox(snapshot, outbox) : null), [snapshot, outbox]);
 
-  return { session, snapshot: view, status, error, offline, pendingCount: outbox.length, run, refresh, actAs };
+  return { session, snapshot: view, status, error, offline, live, pendingCount: outbox.length, run, refresh, actAs };
 }

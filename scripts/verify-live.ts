@@ -435,6 +435,50 @@ async function main() {
     return `admin outside the payment: record 403, undo 403, nothing saved; Riya (payer) records it and Aman's next poll shows it (rev ${rev0} → ${seen.data.trip.rev}); Karan (receiver) can undo it and record it; everyone at 0`;
   });
 
+  await check("Real-time sync: another phone is told about a change the moment it is saved", async () => {
+    const t = await newTrip();
+    const j = await call(`/api/join/${t.code}`, { name: "Riya" });
+    const ctrl = new AbortController();
+    const res = await fetch(`${BASE}/api/trips/${t.tripId}/events`, { headers: { authorization: `Bearer ${j.data.token}` }, signal: ctrl.signal });
+    assert(res.ok && res.headers.get("content-type")?.startsWith("text/event-stream"), `events -> ${res.status} ${res.headers.get("content-type")}`);
+    const noAuth = await fetch(`${BASE}/api/trips/${t.tripId}/events`);
+    assert(noAuth.status === 401, `events without a token -> ${noAuth.status}`);
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    const nextRev = async (ms: number) => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        const m = buf.match(/event: rev\ndata: (\d+)\n\n/);
+        if (m) {
+          buf = buf.slice(m.index! + m[0].length);
+          return Number(m[1]);
+        }
+        const r = await Promise.race([reader.read(), new Promise<null>((ok) => setTimeout(() => ok(null), until - Date.now()))]);
+        if (!r || r.done) break;
+        buf += dec.decode(r.value, { stream: true });
+      }
+      throw new Error(`no rev event within ${ms} ms`);
+    };
+    try {
+      const first = await nextRev(5000);
+      const times: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const e = exp(`Chai ${i + 1}`, 6000, t.admin.id, new Date().toISOString());
+        const sent = Date.now();
+        await must(t.tripId, t.admin.token, e);
+        const rev = await nextRev(5000);
+        times.push(Date.now() - sent);
+        assert(rev === first + i + 1, `expected rev ${first + i + 1}, got ${rev}`);
+      }
+      const worst = Math.max(...times);
+      assert(worst < 2500, `slowest push took ${worst} ms`);
+      return `Riya's open stream got each of Aman's 3 changes ${times.map((x) => `${x} ms`).join(", ")} after he sent it (round trip from this machine, save included); no token -> 401`;
+    } finally {
+      ctrl.abort();
+    }
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed against ${BASE}`);
   process.exit(failed.length ? 1 : 0);

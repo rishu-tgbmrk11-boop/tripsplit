@@ -27,7 +27,7 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 - Anyone can **join an ongoing trip at any time**; the server records the exact join time. Admins can also add someone by name (from the start, or joining at a given time) and that person later claims the name from the invite link.
 - People can be **marked as left** from a given time (by themselves or an admin) and are not charged for anything after it. They can be put back on the trip later.
 - Two roles: **Admin** (members, roles, join times, trip settings, close/reopen, include people in earlier expenses) and **Member**. The last admin cannot demote themselves.
-- **Everyone sees the same data.** The app polls a cheap revision number every 3 seconds while the tab is visible and reloads only when something changed, so edits from other phones show up within a few seconds without a refresh.
+- **Real-time sync.** Every open phone keeps a live connection (server-sent events). When anyone saves a change, Postgres announces it as the transaction commits (`NOTIFY`), the server pushes the trip's new revision down every open connection, and each phone fetches the update straight away, typically in well under a second. The header shows a green **Live** dot while connected. If the connection drops, the phone reconnects by itself and falls back to checking every 3 seconds meanwhile, so nothing is missed.
 
 ### Route with multiple stops (PS 4.2)
 - Origin, destination and **any number of stops in between**. Add a stop anywhere (the **+ Stop** button sits on every journey), edit it, move it earlier or later, or remove it (with Undo).
@@ -54,7 +54,7 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 - Total trip cost, cost per day and per person, and each person's paid vs consumed (bar chart plus table).
 - Category breakdown (donut chart) and day-by-day spending (stacked bars by category), plus the biggest expense.
 - **Settlement plan with the minimum number of payments**, for example "3 payments settle everything, instead of 7 if everyone paid back each payer".
-- Only the two people in a payment can act on it. The payer gets **Pay**: a UPI deep link (`upi://pay`, pre-filled with payee, amount and note) and a QR code, then "Paid by UPI" or "Paid in cash". The receiver gets **Received?**: their UPI QR to show, a WhatsApp reminder, and "Received by UPI" or "Received in cash". Everyone else, admins included, just sees the plan; the server refuses anyone else's attempt to record or undo it (403). Recording a payment updates every phone's balances on its next poll (within about 3 seconds).
+- Only the two people in a payment can act on it. The payer gets **Pay**: a UPI deep link (`upi://pay`, pre-filled with payee, amount and note) and a QR code, then "Paid by UPI" or "Paid in cash". The receiver gets **Received?**: their UPI QR to show, a WhatsApp reminder, and "Received by UPI" or "Received in cash". Everyone else, admins included, just sees the plan; the server refuses anyone else's attempt to record or undo it (403). Recording a payment updates every open phone's balances straight away.
 
 ---
 
@@ -103,7 +103,11 @@ The live script also checks the Section 9 demo numbers: total ₹12,600; Aman pa
 
 ## Extra features
 
-All of these work on the live site. The first three are aimed at what actually goes wrong on Indian group trips: bills pile up as paper, the network drops on trains and highways, and chasing friends for money is awkward.
+All of these work on the live site.
+
+- **Real-time sync (the PS Section 4.1 bonus).** Changes appear on every other open phone the moment they are saved, pushed over server-sent events from a Postgres `NOTIFY`, with a green **Live** dot in the header. The live check measures it on the deployed site.
+
+The next three are aimed at what actually goes wrong on Indian group trips: bills pile up as paper, the network drops on trains and highways, and chasing friends for money is awkward.
 
 - **Scan a bill.** Photo of a restaurant bill, hotel invoice or ticket → title, grand total, category, date, time and stop filled in. Gemini only *reads* the printed total as text; turning it into paise is done by the same deterministic parser as manual entry, nothing is saved until you confirm, and if AI is down you simply type it. Tested on a sample bill: "Dinner at Pink Peacock Dhaba", ₹1,848, 3 Dec 8:41 pm, food, filed under Jaipur.
 - **Offline-first expense entry.** No signal on the Shatabdi? Add the expense anyway. It is stored on the phone, counted in your balances straight away and marked "saved on this phone"; it syncs by itself when you're back online, in order, and the phone-made id means it can never be saved twice. Payments marked as paid work the same way.
@@ -187,6 +191,7 @@ See `.env.example`. No key is committed.
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | Postgres connection string (Neon pooled URL in production). |
+| `DATABASE_URL_UNPOOLED` | No | Direct connection used only to `LISTEN` for live sync. If unset, it is derived from a Neon pooled URL by dropping `-pooler` from the host; a plain Postgres URL is used as is. |
 | `GEMINI_API_KEY` | No | Enables AI suggestions in the stop guide and bill scanning. Without it the built-in guide is used and bills are typed in by hand. |
 | `VERCEL_TOKEN` | No | Only for deploying from the CLI. |
 | `TEST_DATABASE_URL` | No | Database for integration tests. |
@@ -198,7 +203,7 @@ The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ES
 ## Known limitations
 
 - **No passwords.** Identity is a device token saved in the browser when you create or join a trip. To use a second device, make a sign-in link (QR) from your card on the People tab; if someone loses their phone, an admin can make one for them. Anyone holding such a link can act as that person, so the app says to share it only with them.
-- **Sync is polling every 3 seconds**, not websockets. It is cheap and survives serverless cold starts, but changes take up to 3 seconds to appear.
+- **Live sync needs the app open on screen.** Phones close the live connection when the app goes to the background and reconnect (and catch up) as soon as it's opened again. Each connection lasts up to 4 minutes on Vercel's Hobby plan and then reconnects by itself; while it is down the app checks every 3 seconds.
 - **One currency per trip.** Expenses in other currencies need converting by hand.
 - **Travel times and CO₂ are estimates** from straight-line distance with a per-mode road factor and average speed, not live routing or timetables.
 - **The AI guide and bill scanning depend on Gemini's free tier**, which is often overloaded. The built-in guide covers Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Agra and Goa, and other places get general tips; if a bill can't be read, you type it in.

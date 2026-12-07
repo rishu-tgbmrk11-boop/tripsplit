@@ -14,6 +14,7 @@ import { formatDateTime, wallToUtcIso } from "@/lib/time";
 import { createSession, newId, newInviteCode, requireMember, type Caller } from "./auth";
 import { db, type Tx } from "./db";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
+import { bumpRev } from "./realtime";
 import { loadSnapshot } from "./snapshot";
 import { opInput, type ExpenseFields, type OpInput } from "./validation";
 
@@ -51,7 +52,8 @@ type Op<K extends OpInput["op"]> = Extract<OpInput, { op: K }>;
  *     same trip are applied one at a time, in order, never interleaved;
  *  2. checks the record version for edits (optimistic concurrency): if someone else changed the
  *     record since you loaded it, you get a 409 instead of silently overwriting their change;
- *  3. bumps trips.rev so every other open client picks the change up on its next poll.
+ *  3. bumps trips.rev and sends a NOTIFY on commit, so every other open phone is told at once
+ *     (see realtime.ts); phones that missed it still pick the change up on their next poll.
  */
 export async function runOp(tripId: string, token: string | null, body: unknown) {
   const input = opInput.parse(body);
@@ -79,7 +81,7 @@ export async function runOp(tripId: string, token: string | null, body: unknown)
       money: (p) => formatMoney(p, trip.currency),
     };
     result = await dispatch(ctx, input);
-    await tx`update trips set rev = rev + 1, updated_at = now() where id = ${tripId}`;
+    await bumpRev(tx, tripId);
   });
   const me = await requireMember(sql, tripId, token);
   const snapshot = await loadSnapshot(sql, tripId, me);
