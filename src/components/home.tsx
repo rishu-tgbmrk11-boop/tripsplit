@@ -126,6 +126,13 @@ export function Home() {
           </div>
         ))}
       </section>
+
+      <p className="mt-8 text-center text-xs text-zinc-500">
+        Built for GDG IIT Patna x Hack2Skill ·{" "}
+        <a href="https://github.com/rishu-tgbmrk11-boop/tripsplit" target="_blank" rel="noreferrer" className="font-medium text-brand-700 underline underline-offset-2">
+          Source on GitHub
+        </a>
+      </p>
     </div>
   );
 }

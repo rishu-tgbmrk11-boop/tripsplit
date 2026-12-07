@@ -5,6 +5,7 @@
 TripSplit is a mobile-first web app for group trips. Everyone in the group opens the same trip from an invite link, plans a multi-stop route with a travel mode for every journey, adds expenses as they happen, and always sees who owes whom. People can join late or leave early and are only charged for what happened while they were on the trip. At the end, the app shows a full cost analysis with charts and a settlement plan with the minimum number of payments, each one payable by UPI in two taps.
 
 - **Live app:** https://tripsplit-gilt.vercel.app
+- **Code:** https://github.com/rishu-tgbmrk11-boop/tripsplit
 - **Pre-filled demo:** open the live app and tap **Open the Rajasthan demo trip**. It builds a private copy of the PS Section 9 scenario in a second or two, and the header lets you switch between Aman, Riya, Karan and Neha to see the trip from each person's phone.
 - Built solo for GDG IIT Patna x Hack2Skill (7 to 8 Dec 2026).
 
@@ -152,7 +153,7 @@ docs/               decisions log, demo script, screenshots
 Requirements: Node.js 20+ and Docker (for a local Postgres) or any Postgres 14+.
 
 ```bash
-git clone <this repo>
+git clone https://github.com/rishu-tgbmrk11-boop/tripsplit.git
 cd tripsplit
 npm install
 
