@@ -2,7 +2,8 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect } from "react";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
-import type { LegDTO, StopDTO } from "@/lib/dto";
+import type { LegDTO, StopDTO, TravelMode } from "@/lib/dto";
+import { ROAD_MODES, type RoadInfo } from "@/lib/client/road";
 
 const DASH: Record<string, string | undefined> = { flight: "2 8", train: "8 6", walk: "1 6", ferry: "4 6" };
 
@@ -27,16 +28,19 @@ function Fit({ points }: { points: [number, number][] }) {
   return null;
 }
 
-/** OpenStreetMap view of the route. Only stops with coordinates are drawn. */
-export default function RouteMap({ stops, legs }: { stops: StopDTO[]; legs: LegDTO[] }) {
+/**
+ * OpenStreetMap view of the route. Only stops with coordinates are drawn. Road legs follow the
+ * real road once the routing service has answered; other legs are straight (dashed) lines.
+ */
+export default function RouteMap({ stops, legs, road }: { stops: StopDTO[]; legs: LegDTO[]; road?: Map<string, RoadInfo> }) {
   const pts = stops.filter((s) => s.lat != null && s.lon != null);
   const points = pts.map((s) => [s.lat!, s.lon!] as [number, number]);
-  const segs: { a: StopDTO; b: StopDTO; mode: string }[] = [];
+  const segs: { a: StopDTO; b: StopDTO; mode: TravelMode }[] = [];
   for (let i = 0; i < stops.length - 1; i++) {
     const a = stops[i];
     const b = stops[i + 1];
     if (a.lat == null || b.lat == null) continue;
-    segs.push({ a, b, mode: legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id)?.mode ?? "car" });
+    segs.push({ a, b, mode: (legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id)?.mode ?? "car") as TravelMode });
   }
   return (
     <div className="h-52 overflow-hidden rounded-2xl ring-1 ring-zinc-200">
@@ -45,10 +49,12 @@ export default function RouteMap({ stops, legs }: { stops: StopDTO[]; legs: LegD
         {segs.map((s) => (
           <Polyline
             key={`${s.a.id}-${s.b.id}`}
-            positions={[
-              [s.a.lat!, s.a.lon!],
-              [s.b.lat!, s.b.lon!],
-            ]}
+            positions={
+              (ROAD_MODES.has(s.mode) && road?.get(`${s.a.id}>${s.b.id}`)?.path) || [
+                [s.a.lat!, s.a.lon!],
+                [s.b.lat!, s.b.lon!],
+              ]
+            }
             pathOptions={{ color: "#4b45e0", weight: 3, dashArray: DASH[s.mode] }}
           />
         ))}

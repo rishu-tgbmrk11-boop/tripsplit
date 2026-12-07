@@ -8,6 +8,7 @@ import { TRAVEL_MODES } from "@/lib/dto";
 import { MODE_CO2_KG_PER_KM, MODE_LABEL, MODE_SPEED } from "@/lib/labels";
 import { formatDateTime, formatDuration, utcToWall, wallToUtcIso } from "@/lib/time";
 import { clientId } from "@/lib/client/api";
+import { ROAD_MODES, roadMinutes, useRoadInfo, type RoadInfo } from "@/lib/client/road";
 import { PlaceInput, type PlaceValue } from "../place-input";
 import { Button, Card, cx, Field, inputCls, Sheet } from "../ui";
 import { useT } from "./context";
@@ -38,6 +39,15 @@ export function legEstimate(a: StopDTO, b: StopDTO, mode: TravelMode) {
   return { km: road, minutes: (road / sp.kmh) * 60 + sp.overheadMin, co2: road * MODE_CO2_KG_PER_KM[mode] };
 }
 
+/** Real road distance and time when the routing service has them; otherwise the estimate. */
+export function travelEstimate(a: StopDTO, b: StopDTO, mode: TravelMode, road: RoadInfo | undefined) {
+  if (road && ROAD_MODES.has(mode)) {
+    return { km: road.km, minutes: roadMinutes(road, mode), co2: road.km * MODE_CO2_KG_PER_KM[mode], byRoad: true };
+  }
+  const est = legEstimate(a, b, mode);
+  return est ? { ...est, byRoad: false } : null;
+}
+
 function stayLabel(s: StopDTO): string | null {
   if (!s.arriveAt || !s.departAt) return null;
   const mins = (new Date(s.departAt).getTime() - new Date(s.arriveAt).getTime()) / 60000;
@@ -51,6 +61,8 @@ export function RouteTab() {
   const [stopSheet, setStopSheet] = useState<{ mode: "add"; after: string | null } | { mode: "edit"; stop: StopDTO } | null>(null);
   const [legSheet, setLegSheet] = useState<{ from: StopDTO; to: StopDTO; leg: LegDTO | undefined } | null>(null);
   const [guideStop, setGuideStop] = useState<StopDTO | null>(null);
+  const road = useRoadInfo(stops);
+  const roadOf = (a: StopDTO, b: StopDTO) => road.get(`${a.id}>${b.id}`);
 
   const legOf = (a: StopDTO, b: StopDTO) => legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id);
   const spentAt = (sid: string) => t.s.expenses.filter((e) => e.stopId === sid).reduce((sum, e) => sum + e.amount, 0);
@@ -59,7 +71,7 @@ export function RouteTab() {
   let totalCo2 = 0;
   let measured = 0;
   for (let i = 0; i < stops.length - 1; i++) {
-    const est = legEstimate(stops[i], stops[i + 1], (legOf(stops[i], stops[i + 1])?.mode ?? "car") as TravelMode);
+    const est = travelEstimate(stops[i], stops[i + 1], (legOf(stops[i], stops[i + 1])?.mode ?? "car") as TravelMode, roadOf(stops[i], stops[i + 1]));
     if (est) {
       totalKm += est.km;
       totalCo2 += est.co2;
@@ -70,7 +82,7 @@ export function RouteTab() {
 
   return (
     <div className="pt-3">
-      {mapped && <RouteMap stops={stops} legs={legs} />}
+      {mapped && <RouteMap stops={stops} legs={legs} road={road} />}
       <div className="mt-3 flex items-center gap-3 px-1 text-xs text-zinc-500">
         <span className="font-semibold text-zinc-800">{stops.length} stops</span>
         {measured > 0 && (
@@ -90,7 +102,7 @@ export function RouteTab() {
           const leg = next ? legOf(stop, next) : undefined;
           const mode = (leg?.mode ?? "car") as TravelMode;
           const Icon = MODE_ICON[mode];
-          const est = next ? legEstimate(stop, next, mode) : null;
+          const est = next ? travelEstimate(stop, next, mode, roadOf(stop, next)) : null;
           const stay = stayLabel(stop);
           const spent = spentAt(stop.id);
           const first = i === 0;
@@ -157,8 +169,8 @@ export function RouteTab() {
                       <Icon className="size-4 text-brand-600" /> {MODE_LABEL[mode]}
                     </button>
                     {est && (
-                      <span className="text-[11px] text-zinc-500">
-                        ~{Math.round(est.km)} km · {formatDuration(est.minutes)}
+                      <span className="text-[11px] text-zinc-500" title={est.byRoad ? "Road distance and time from OpenStreetMap routing" : "Estimate from straight-line distance"}>
+                        ~{Math.round(est.km)} km{est.byRoad ? " by road" : ""} · {formatDuration(est.minutes)}
                       </span>
                     )}
                     {!t.closed && (
@@ -180,7 +192,7 @@ export function RouteTab() {
       </div>
 
       {stopSheet && <StopSheet state={stopSheet} onClose={() => setStopSheet(null)} />}
-      {legSheet && <LegSheet {...legSheet} onClose={() => setLegSheet(null)} />}
+      {legSheet && <LegSheet {...legSheet} road={roadOf(legSheet.from, legSheet.to)} onClose={() => setLegSheet(null)} />}
       {guideStop && <GuideSheet stop={guideStop} onClose={() => setGuideStop(null)} />}
     </div>
   );
@@ -194,7 +206,7 @@ function AddStopButton({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-function LegSheet({ from, to, leg, onClose }: { from: StopDTO; to: StopDTO; leg: LegDTO | undefined; onClose: () => void }) {
+function LegSheet({ from, to, leg, road, onClose }: { from: StopDTO; to: StopDTO; leg: LegDTO | undefined; road: RoadInfo | undefined; onClose: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState<string | null>(null);
   async function pick(mode: TravelMode) {
@@ -213,7 +225,7 @@ function LegSheet({ from, to, leg, onClose }: { from: StopDTO; to: StopDTO; leg:
       <div className="grid grid-cols-2 gap-2 pb-3">
         {TRAVEL_MODES.map((m) => {
           const Icon = MODE_ICON[m];
-          const est = legEstimate(from, to, m);
+          const est = travelEstimate(from, to, m, road);
           const active = (leg?.mode ?? "car") === m;
           return (
             <button
@@ -231,7 +243,11 @@ function LegSheet({ from, to, leg, onClose }: { from: StopDTO; to: StopDTO; leg:
           );
         })}
       </div>
-      <p className="pb-2 text-[11px] text-zinc-400">Times and CO₂ are rough estimates from straight-line distance.</p>
+      <p className="pb-2 text-[11px] text-zinc-400">
+        {road
+          ? `Road distance ${Math.round(road.km)} km and car time from OpenStreetMap routing; bus, scooter, auto and walking times are scaled from it. Train, flight and ferry are estimates from straight-line distance.`
+          : "Times and CO₂ are rough estimates from straight-line distance."}
+      </p>
     </Sheet>
   );
 }
