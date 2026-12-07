@@ -1,5 +1,6 @@
 "use client";
-import { Bell, ChevronDown, Home as HomeIcon, Lock, Plus, Receipt, Route, Scale, Users, WifiOff } from "lucide-react";
+import { Bell, ChevronDown, CloudUpload, Home as HomeIcon, Lock, Plus, Receipt, Route, Scale, Users, WifiOff } from "lucide-react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -26,7 +27,7 @@ const TABS: { id: TabId; label: string; icon: typeof Route }[] = [
 
 export function TripApp() {
   const { id } = useParams<{ id: string }>();
-  const { session, snapshot: s, status, error, offline, run, actAs } = useTrip(id);
+  const { session, snapshot: s, status, error, offline, pendingCount, run, actAs } = useTrip(id);
   const [tab, setTabState] = useState<TabId>("route");
   const [expenseSheet, setExpenseSheet] = useState<{ open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO> }>({ open: false, expense: null });
   const [activityOpen, setActivityOpen] = useState(false);
@@ -66,7 +67,13 @@ export function TripApp() {
       tz: s.trip.timezone,
       money: (p, o) => formatMoney(p, s.trip.currency, o),
       run,
-      openExpense: (expense, preset) => setExpenseSheet({ open: true, expense: expense ?? null, preset }),
+      openExpense: (expense, preset) => {
+        if (expense?.pending) {
+          toast("This expense is saved on this phone", { description: "You can edit it once it has synced." });
+          return;
+        }
+        setExpenseSheet({ open: true, expense: expense ?? null, preset });
+      },
       setTab,
       name: (mid) => (mid ? (byId.get(mid)?.name ?? "Someone") : "Someone"),
     };
@@ -141,10 +148,19 @@ export function TripApp() {
               {ctx.isAdmin ? " (admin)" : ""}. Tap to switch person and see the same trip from their phone.
             </button>
           )}
-          {offline && (
+          {offline ? (
             <p className="mt-2 flex items-center gap-2 rounded-xl bg-zinc-800 px-3 py-2 text-xs text-white">
-              <WifiOff className="size-4" /> Offline. Showing the last synced data; changes need a connection.
+              <WifiOff className="size-4 shrink-0" />
+              {pendingCount > 0
+                ? `Offline. ${pendingCount} change${pendingCount === 1 ? "" : "s"} saved on this phone will sync when you're back online.`
+                : "Offline. You can still add expenses and payments; they sync when you're back online."}
             </p>
+          ) : (
+            pendingCount > 0 && (
+              <p className="mt-2 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-xs text-brand-900">
+                <CloudUpload className="size-4 shrink-0" /> Syncing {pendingCount} change{pendingCount === 1 ? "" : "s"} made offline…
+              </p>
+            )
           )}
         </header>
 

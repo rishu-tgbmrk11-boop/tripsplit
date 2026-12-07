@@ -1,5 +1,5 @@
 "use client";
-import { CalendarClock, Receipt } from "lucide-react";
+import { CalendarClock, CloudOff, Receipt } from "lucide-react";
 import { useState } from "react";
 import type { ExpenseDTO } from "@/lib/dto";
 import { formatDay, formatTime, tripDayOf, utcToDate } from "@/lib/time";
@@ -107,6 +107,11 @@ export function ExpensesTab() {
                         <span className="truncate font-medium">{e.title}</span>
                         {e.isPlanned && <Pill tone="brand">Fixed</Pill>}
                       </span>
+                      {e.pending && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-zinc-500">
+                          <CloudOff className="size-3" /> Saved on this phone, syncs when online
+                        </span>
+                      )}
                       <span className="block truncate text-xs text-zinc-500">
                         {paidByMe ? "You" : t.name(e.paidBy)} paid · {e.splitType === "exact" ? "exact split" : e.splitType === "shares" ? "by shares" : `split ${n} way${n === 1 ? "" : "s"}`} ·{" "}
                         {formatTime(e.occurredAt, t.tz)}

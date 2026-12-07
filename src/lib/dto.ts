@@ -81,6 +81,8 @@ export interface ExpenseDTO {
   version: number;
   createdAt: string;
   updatedAt: string;
+  /** Saved on this phone while offline, not on the server yet. */
+  pending?: boolean;
 }
 
 export interface TransferDTO {
@@ -93,6 +95,7 @@ export interface TransferDTO {
   note: string | null;
   createdBy: string | null;
   createdAt: string;
+  pending?: boolean;
 }
 
 export interface ActivityDTO {

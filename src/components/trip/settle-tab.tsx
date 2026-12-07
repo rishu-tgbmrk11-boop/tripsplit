@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Check, Copy, Lock, LockOpen, QrCode, Smartphone, Sparkles, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Copy, Lock, LockOpen, MessageCircle, QrCode, Smartphone, Sparkles, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -127,9 +127,10 @@ export function SettleTab() {
                   {t.name(x.fromId)} paid {t.name(x.toId)} <b className="tabular">{t.money(x.amount)}</b>
                   <span className="block text-[11px] text-zinc-500">
                     {x.method.toUpperCase()} · {formatDateTime(x.occurredAt, t.tz)}
+                    {x.pending && " · saved on this phone, syncs when online"}
                   </span>
                 </span>
-                {!t.closed && (t.isAdmin || [x.fromId, x.toId, x.createdBy].includes(t.me.id)) && (
+                {!t.closed && !x.pending && (t.isAdmin || [x.fromId, x.toId, x.createdBy].includes(t.me.id)) && (
                   <button
                     className="rounded-full p-2 text-zinc-400 hover:bg-zinc-100"
                     aria-label="Undo payment"
@@ -212,6 +213,12 @@ function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: n
   const [busy, setBusy] = useState<string | null>(null);
   const inr = t.s.trip.currency === "INR";
   const link = to.upiId && inr ? upiLink(to.upiId, to.name, s.amount, `${t.s.trip.name} settle-up`) : null;
+  // A friendly nudge in the group's usual chat app. UPI links aren't clickable inside WhatsApp,
+  // so the UPI ID is spelled out.
+  const reminder =
+    `Hi ${t.name(s.fromId)}! TripSplit settle-up for "${t.s.trip.name}": you owe ${to.name} ${t.money(s.amount)}.` +
+    (to.upiId ? ` UPI ID: ${to.upiId}.` : "") +
+    ` Details: ${typeof window !== "undefined" ? window.location.origin : ""}/t/${t.s.trip.id}?tab=settle`;
 
   useEffect(() => {
     if (showQr && link) QRCode.toDataURL(link, { margin: 1, width: 260 }).then(setQr).catch(() => setQr(null));
@@ -258,6 +265,16 @@ function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: n
               ? `${to.name} hasn't added a UPI ID yet. They can add it on the People tab; until then, pay however you like and mark it below.`
               : "UPI links work for INR trips. Pay however you like and mark it below."}
           </p>
+        )}
+        {s.fromId !== t.me.id && (
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(reminder)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-50 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200"
+          >
+            <MessageCircle className="size-4" /> Remind {t.name(s.fromId)} on WhatsApp
+          </a>
         )}
         <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
           <p className="text-sm font-semibold">Already paid?</p>
