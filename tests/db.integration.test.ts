@@ -236,6 +236,22 @@ describe("Section 5: person joins mid-trip", () => {
     expect(shareOf(s, e).get(riya.id) ?? 0).toBe(0);
     expect(shareOf(s, e).get(t.admin.id)).toBe(100000);
   });
+
+  it("an expense added seconds after someone joins, with no time given, charges them too", async () => {
+    const t = await startedTrip();
+    const neha = await join(t.code, "Neha");
+    const e = uid("e");
+    // No occurredAt: the server stamps the exact moment, which is after Neha's join time even
+    // within the same minute.
+    const { occurredAt: _drop, ...scooter } = equalExpense(e, "Scooter rental", 120000, t.admin.id, "");
+    void _drop;
+    await op(t.tripId, t.admin.token, scooter);
+    const s = await snap(t.tripId, t.admin.token);
+    const stored = s.expenses.find((x) => x.id === e)!;
+    const joined = s.members.find((m) => m.id === neha.id)!.joinedAt!;
+    expect(new Date(stored.occurredAt).getTime()).toBeGreaterThanOrEqual(new Date(joined).getTime());
+    expect(shareOf(s, e).get(neha.id)).toBe(60000);
+  });
 });
 
 describe("Section 5: person leaves early", () => {

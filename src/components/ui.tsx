@@ -93,6 +93,7 @@ export function Chip({
       title={title}
       disabled={disabled}
       onClick={onClick}
+      aria-pressed={active === undefined ? undefined : active}
       className={cx(
         "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors disabled:opacity-40",
         active ? "bg-brand-600 text-white" : "bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50",
@@ -162,7 +163,7 @@ export function Sheet({
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
       <div className="animate-fade absolute inset-0 bg-zinc-900/40 backdrop-blur-[1px]" onClick={onClose} />
       <div className="animate-sheet relative flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between px-5 pb-2 pt-4">
@@ -180,7 +181,7 @@ export function Sheet({
 
 export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
-    <button type="button" onClick={() => onChange(!checked)} className="flex w-full items-center justify-between gap-3 py-2 text-left">
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className="flex w-full items-center justify-between gap-3 py-2 text-left">
       <span>
         <span className="block text-sm font-medium text-zinc-800">{label}</span>
         {hint && <span className="block text-xs text-zinc-500">{hint}</span>}

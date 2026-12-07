@@ -691,8 +691,9 @@ async function expenseAdd(ctx: Ctx, input: Op<"expense.add">) {
     throw conflict("Duplicate expense id.");
   }
   assertOpen(ctx);
-  const e = await buildExpense(ctx, input.id, input);
-  await writeExpense(ctx, e, input, "insert");
+  const fields = { ...input, occurredAt: input.occurredAt ?? new Date().toISOString() };
+  const e = await buildExpense(ctx, input.id, fields);
+  await writeExpense(ctx, e, fields, "insert");
   const payer = await memberName(ctx, e.paidBy);
   await ctx.log(
     "expense.add",

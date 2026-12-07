@@ -119,7 +119,9 @@ export const opInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("stop.restore"), stopId: id }),
   z.object({ op: z.literal("leg.set"), fromStopId: id, toStopId: id, mode, notes: notes.optional(), version: z.number().int().optional() }),
 
-  z.object({ op: z.literal("expense.add"), id }).extend(expenseFields.shape),
+  // occurredAt may be left out on add: the server stamps the exact moment it is saved, so an
+  // expense added seconds after someone joins counts them in (a minute-precision "now" would not).
+  z.object({ op: z.literal("expense.add"), id }).extend({ ...expenseFields.shape, occurredAt: instant.nullish() }),
   z.object({ op: z.literal("expense.update"), expenseId: id, version: z.number().int() }).extend(expenseFields.shape),
   z.object({ op: z.literal("expense.delete"), expenseId: id }),
   z.object({ op: z.literal("expense.restore"), expenseId: id }),

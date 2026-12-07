@@ -164,6 +164,7 @@ export function RouteTab() {
                     {!t.closed && (
                       <button
                         onClick={() => setStopSheet({ mode: "add", after: stop.id })}
+                        aria-label={`Add a stop between ${stop.name} and ${next.name}`}
                         className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-brand-600 hover:bg-brand-50"
                       >
                         <Plus className="size-3.5" /> Stop
@@ -325,10 +326,10 @@ function StopSheet({ state, onClose }: { state: { mode: "add"; after: string | n
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Arrive">
-            <input type="datetime-local" className={inputCls + " text-sm"} value={arrive} onChange={(e) => setArrive(e.target.value)} disabled={readOnly} />
+            <input type="datetime-local" className={inputCls + " text-sm"} value={arrive} onChange={(e) => setArrive(e.target.value)} disabled={readOnly} aria-label="Arrive" />
           </Field>
           <Field label="Depart">
-            <input type="datetime-local" className={inputCls + " text-sm"} value={depart} min={arrive || undefined} onChange={(e) => setDepart(e.target.value)} disabled={readOnly} />
+            <input type="datetime-local" className={inputCls + " text-sm"} value={depart} min={arrive || undefined} onChange={(e) => setDepart(e.target.value)} disabled={readOnly} aria-label="Depart" />
           </Field>
         </div>
         {arrive && depart && depart > arrive && (

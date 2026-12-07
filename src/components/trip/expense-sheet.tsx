@@ -31,7 +31,7 @@ const REASON: Record<string, string> = {
 
 export function ExpenseSheet({ open, expense, preset, onClose }: { open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO>; onClose: () => void }) {
   if (!open) return null;
-  return <ExpenseForm key={expense?.id ?? "new"} expense={expense} preset={preset} onClose={onClose} />;
+  return <ExpenseForm key={expense ? `${expense.id}:${expense.version}` : "new"} expense={expense} preset={preset} onClose={onClose} />;
 }
 
 function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO>; onClose: () => void }) {
@@ -47,7 +47,13 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   // Category follows the title ("dinner" -> Food) until the user picks one.
   const category: Category = catTouched ? pickedCategory : (guessCategory(title) ?? pickedCategory);
   const [paidBy, setPaidBy] = useState(base.paidBy ?? t.me.id);
-  const [when, setWhen] = useState(base.occurredAt ? utcToWall(base.occurredAt, t.tz) : nowWall);
+  const [when, setWhenState] = useState(base.occurredAt ? utcToWall(base.occurredAt, t.tz) : nowWall);
+  // A new expense whose time was left alone happens "now": the server stamps the exact second.
+  const [whenTouched, setWhenTouched] = useState(Boolean(base.occurredAt));
+  const setWhen = (v: string) => {
+    setWhenState(v);
+    setWhenTouched(true);
+  };
   const [splitType, setSplitType] = useState<SplitType>(base.splitType ?? "equal");
   const [everyone, setEveryone] = useState((base.participantMode ?? "all") === "all");
   const [picked, setPicked] = useState<string[]>(base.participants?.length ? base.participants : members.map((m) => m.id));
@@ -69,6 +75,12 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; warn: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Live sync: if someone else saves or deletes this expense while it's open here, say so at
+  // once. Saving the old version would be refused (409), so nobody's change is lost either way.
+  const latest = expense ? t.s.expenses.find((x) => x.id === expense.id) : null;
+  const changedElsewhere = expense && latest && latest.version !== expense.version && busy !== "save" ? latest : null;
+  const deletedElsewhere = Boolean(expense && !latest && busy === null);
 
   /** Read a photo of the bill and pre-fill the form. The person checks it before saving. */
   async function onPhoto(file: File | undefined) {
@@ -120,7 +132,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   }
 
   const paise = parseAmountToPaise(amount);
-  const occurredAt = when ? wallToUtcIso(when, t.tz) : new Date().toISOString();
+  const occurredAt = whenTouched && when ? wallToUtcIso(when, t.tz) : new Date().toISOString();
   const exactPaise = Object.fromEntries(
     Object.entries(exact)
       .map(([k, v]) => [k, v.trim() ? (parseAmountToPaise(v) ?? -1) : 0] as const)
@@ -156,7 +168,9 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       title: title.trim(),
       amount: paise,
       category,
-      occurredAt,
+      // Left out for a new expense at "now", so the server uses its own clock (the same clock
+      // that recorded join and leave times).
+      ...(expense || whenTouched ? { occurredAt } : {}),
       paidBy,
       splitType,
       participantMode: draft.participantMode,
@@ -221,6 +235,20 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       }
     >
       <fieldset disabled={readOnly} className="min-w-0 space-y-4 pb-2">
+        {(changedElsewhere || deletedElsewhere) && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
+            <span>
+              {changedElsewhere
+                ? `${t.name(changedElsewhere.updatedBy)} just changed this expense. Load their version first so nothing gets overwritten.`
+                : "Someone just deleted this expense."}
+            </span>
+            {changedElsewhere && (
+              <button type="button" className="shrink-0 font-semibold text-amber-900 underline" onClick={() => t.openExpense(changedElsewhere)}>
+                Load it
+              </button>
+            )}
+          </div>
+        )}
         {!expense && !readOnly && (
           <div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} aria-label="Photo of the bill" />
@@ -256,7 +284,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
           />
         </div>
         <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What was it for?" maxLength={80} aria-label="Title" />
-        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Category">
           {CATEGORIES.map((c) => {
             const Icon = CATEGORY_ICON[c];
             return (
@@ -276,7 +304,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">Paid by</span>
-          <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
+          <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Paid by">
             {sortedMembers.map((m) => (
               <Chip key={m.id} active={paidBy === m.id} onClick={() => setPaidBy(m.id)}>
                 {m.name}
@@ -288,10 +316,10 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="When">
-            <input type="datetime-local" className={inputCls + " text-sm"} value={when} onChange={(e) => setWhen(e.target.value)} />
+            <input type="datetime-local" className={inputCls + " text-sm"} value={when} onChange={(e) => setWhen(e.target.value)} aria-label="When" />
           </Field>
           <Field label="Where">
-            <select className={inputCls + " text-sm"} value={stopId ?? ""} onChange={(e) => setStopId(e.target.value || null)}>
+            <select className={inputCls + " text-sm"} value={stopId ?? ""} onChange={(e) => setStopId(e.target.value || null)} aria-label="Where">
               <option value="">No stop</option>
               {stops.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -304,7 +332,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">Split</span>
-          <div className="grid grid-cols-3 rounded-xl bg-zinc-200/60 p-1 text-sm font-medium">
+          <div className="grid grid-cols-3 rounded-xl bg-zinc-200/60 p-1 text-sm font-medium" role="group" aria-label="Split type">
             {(["equal", "exact", "shares"] as SplitType[]).map((st) => (
               <button
                 type="button"
@@ -327,7 +355,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
               hint="People who joined later or had left aren't charged."
             />
             {!everyone && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Split among">
                 {sortedMembers.map((m) => {
                   const on = picked.includes(m.id);
                   return (
@@ -384,11 +412,11 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
               <div key={m.id} className="flex items-center gap-3">
                 <Avatar name={m.name} order={m.order} size="sm" />
                 <span className="flex-1 text-sm font-medium">{m.name}</span>
-                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.max(0, (weights[m.id] ?? 0) - 1) })} aria-label="Fewer shares">
+                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.max(0, (weights[m.id] ?? 0) - 1) })} aria-label={`Fewer shares for ${m.name}`}>
                   <Minus className="size-4" />
                 </button>
                 <span className="w-6 text-center font-semibold tabular">{weights[m.id] ?? 0}</span>
-                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.min(20, (weights[m.id] ?? 0) + 1) })} aria-label="More shares">
+                <button type="button" className="rounded-full bg-white p-1.5 ring-1 ring-zinc-200" onClick={() => setWeights({ ...weights, [m.id]: Math.min(20, (weights[m.id] ?? 0) + 1) })} aria-label={`More shares for ${m.name}`}>
                   <Plus className="size-4" />
                 </button>
               </div>
@@ -398,7 +426,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         )}
 
         {preview && (
-          <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
+          <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200" role="region" aria-label="Who pays what">
             <p className="pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">Who pays what</p>
             {preview.error ? (
               <p className="text-sm text-rose-600">{preview.error === "No one to split among." ? "Nobody in this split was on the trip at that time." : preview.error}</p>
