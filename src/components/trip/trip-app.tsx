@@ -2,13 +2,13 @@
 import { Bell, ChevronDown, CloudUpload, Home as HomeIcon, Lock, Plus, Receipt, Route, Scale, Users, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ExpenseDTO } from "@/lib/dto";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ExpenseDTO, Snapshot } from "@/lib/dto";
 import { analyseTrip, computeSplit, formatMoney, tripContext, type ExpenseSplit } from "@/lib/engine";
 import { daysBetween, formatPlainDate, utcToDate } from "@/lib/time";
 import { engineInputs } from "@/lib/to-engine";
 import { useTrip } from "@/lib/client/use-trip";
+import { rememberForOffline } from "../pwa";
 import { Avatar, Button, cx, Empty, Sheet, Spinner } from "../ui";
 import { ActivitySheet } from "./activity";
 import { TripContext, type TabId, type TripCtx } from "./context";
@@ -25,13 +25,64 @@ const TABS: { id: TabId; label: string; icon: typeof Route }[] = [
   { id: "settle", label: "Balances", icon: Scale },
 ];
 
+/**
+ * /t/<id> is served by one static page (next.config rewrites it to /trip), and the id is read
+ * from the address bar in the browser. Every trip URL is then the same fully static document
+ * (the data always comes from the API), so it loads with no extra server round trip and the
+ * installed app can open a saved trip with no network at all.
+ * undefined = not read yet (server render, first paint), null = no trip id in the URL.
+ */
+function useTripId(): string | null | undefined {
+  const [id, setId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    // After commit: Next.js has already put the new URL in the address bar by now.
+    const m = window.location.pathname.match(/^\/t\/([^/?#]+)/);
+    setId(m ? decodeURIComponent(m[1]) : null);
+  }, []);
+  return id;
+}
+
 export function TripApp() {
-  const { id } = useParams<{ id: string }>();
+  const id = useTripId();
+  if (id === undefined) return <TripSkeleton />;
+  if (id === null) {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-16">
+        <Empty
+          icon={<Route className="size-6" />}
+          title="No trip here"
+          action={
+            <Link href="/" className="inline-flex h-10 items-center rounded-xl bg-brand-600 px-4 text-sm font-medium text-white">
+              Go to TripSplit
+            </Link>
+          }
+        >
+          Open a trip from the home page, or use the invite link someone shared with you.
+        </Empty>
+      </div>
+    );
+  }
+  return <TripScreen key={id} id={id} />;
+}
+
+function TripScreen({ id }: { id: string }) {
   const { session, snapshot: s, status, error, offline, live, pendingCount, run, actAs } = useTrip(id);
   const [tab, setTabState] = useState<TabId>("route");
   const [expenseSheet, setExpenseSheet] = useState<{ open: boolean; expense: ExpenseDTO | null; preset?: Partial<ExpenseDTO> }>({ open: false, expense: null });
-  const [activityOpen, setActivityOpen] = useState(false);
+  const [activityOpen, setActivityOpenState] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const { unread, markSeen } = useActivityAlerts(s, () => setActivityOpenState(true));
+  const loaded = Boolean(s);
+  useEffect(() => {
+    if (loaded) rememberForOffline();
+  }, [loaded, id]);
+  const setActivityOpen = useCallback(
+    (open: boolean) => {
+      setActivityOpenState(open);
+      if (open) markSeen();
+    },
+    [markSeen],
+  );
 
   // Tab lives in the URL (?tab=) so a refresh or a shared link opens the same screen.
   useEffect(() => {
@@ -139,8 +190,17 @@ export function TripApp() {
                 )}
               </p>
             </div>
-            <button onClick={() => setActivityOpen(true)} className="relative rounded-full p-2 text-zinc-600 hover:bg-zinc-200/60" aria-label="Activity">
+            <button
+              onClick={() => setActivityOpen(true)}
+              className="relative rounded-full p-2 text-zinc-600 hover:bg-zinc-200/60"
+              aria-label={unread ? `Activity, ${unread} new` : "Activity"}
+            >
               <Bell className="size-5" />
+              {unread > 0 && (
+                <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-saffron-500 px-1 text-[10px] font-bold leading-none text-white">
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
             </button>
             <button
               onClick={() => switchable.length > 1 && setSwitcherOpen(true)}
@@ -257,6 +317,54 @@ export function TripApp() {
       </div>
     </TripContext.Provider>
   );
+}
+
+/**
+ * Live alerts: when someone else changes the trip, a toast says what changed ("Karan added
+ * “Parking” · ₹50"), and the bell counts what you haven't looked at yet. History from before
+ * this screen opened is never toasted.
+ */
+function useActivityAlerts(s: Snapshot | null, openActivity: () => void) {
+  const seen = useRef<{ member: string; id: number } | null>(null);
+  const [seenUpTo, setSeenUpTo] = useState<number | null>(null);
+  const me = s?.me.memberId;
+  const tripId = s?.trip.id;
+  const top = s?.activity[0]?.id ?? 0;
+  const key = tripId && me ? `tripsplit:seen:${tripId}:${me}` : null;
+
+  // The bell's "last looked at" mark, kept per person on this device.
+  useEffect(() => {
+    if (!key) return;
+    const stored = Number(window.localStorage.getItem(key));
+    if (stored > 0) setSeenUpTo(stored);
+    else {
+      window.localStorage.setItem(key, String(top));
+      setSeenUpTo(top);
+    }
+    // Only when the person (or trip) changes, not on every new activity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  useEffect(() => {
+    if (!s || !me) return;
+    const prev = seen.current;
+    seen.current = { member: me, id: Math.max(top, prev?.member === me ? prev.id : 0) };
+    if (!prev || prev.member !== me) return;
+    const fresh = s.activity.filter((a) => a.id > prev.id && a.memberId !== me).reverse();
+    if (!fresh.length) return;
+    const action = { label: "See all", onClick: openActivity };
+    if (fresh.length > 3) toast(`${fresh.length} changes from others`, { action });
+    else for (const a of fresh) toast(a.message, { action });
+  }, [s, me, top, openActivity]);
+
+  const markSeen = useCallback(() => {
+    if (!key) return;
+    window.localStorage.setItem(key, String(top));
+    setSeenUpTo(top);
+  }, [key, top]);
+
+  const unread = s && seenUpTo != null ? s.activity.filter((a) => a.id > seenUpTo && a.memberId !== me).length : 0;
+  return { unread, markSeen };
 }
 
 export function TripSkeleton() {

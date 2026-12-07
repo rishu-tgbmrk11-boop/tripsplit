@@ -1,8 +1,9 @@
 "use client";
-import { CalendarClock, CloudOff, Receipt } from "lucide-react";
+import { CalendarClock, CloudOff, Download, Receipt } from "lucide-react";
 import { useState } from "react";
 import type { ExpenseDTO } from "@/lib/dto";
 import { formatDay, formatTime, tripDayOf, utcToDate } from "@/lib/time";
+import { downloadTripCsv } from "@/lib/client/download";
 import { Button, Card, Chip, cx, Empty, Pill } from "../ui";
 import { useT } from "./context";
 import { CATEGORY_BG, CATEGORY_ICON } from "./meta";
@@ -72,6 +73,9 @@ export function ExpensesTab() {
         </Chip>
         <Chip active={filter === "planned"} onClick={() => setFilter("planned")}>
           <CalendarClock className="size-4" /> Fixed costs
+        </Chip>
+        <Chip onClick={() => downloadTripCsv(t.s)} title="Download every expense, share and balance as a spreadsheet" className="ml-auto">
+          <Download className="size-4" /> CSV
         </Chip>
       </div>
 

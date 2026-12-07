@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { TripApp, TripSkeleton } from "@/components/trip/trip-app";
 
-// The trip id comes from the URL at runtime, so the app streams in under a static skeleton.
+// Served for every /t/<id> URL (see the rewrite in next.config.ts). The page is fully static;
+// the trip app reads the id from the address bar and its data from the API.
 export default function Page() {
   return (
     <Suspense fallback={<TripSkeleton />}>

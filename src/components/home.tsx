@@ -11,6 +11,7 @@ import { addDays } from "@/lib/time";
 import { api, errorMessage } from "@/lib/client/api";
 import { listSessions, saveSession, type TripSession } from "@/lib/client/session";
 import { PlaceInput, type PlaceValue } from "./place-input";
+import { InstallCard } from "./pwa";
 import { MODE_ICON } from "./trip/meta";
 import { Button, Card, Chip, Field, inputCls } from "./ui";
 
@@ -104,7 +105,11 @@ export function Home() {
           <h2 className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">Your trips on this device</h2>
           <Card className="divide-y divide-zinc-100">
             {trips.map((t) => (
-              <button key={t.tripId} onClick={() => router.push(`/t/${t.tripId}`)} className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-zinc-50">
+              <button
+                key={t.tripId}
+                // Offline, open it as a full page so the copy saved on this phone is used.
+                onClick={() => (navigator.onLine ? router.push(`/t/${t.tripId}`) : window.location.assign(`/t/${t.tripId}`))}
+                className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-zinc-50">
                 <span className="font-medium text-zinc-800">{t.tripName ?? "Trip"}</span>
                 <ChevronRight className="size-4 text-zinc-400" />
               </button>
@@ -112,6 +117,8 @@ export function Home() {
           </Card>
         </section>
       )}
+
+      <InstallCard />
 
       <section className="mt-8 grid grid-cols-3 gap-2 text-center">
         {[

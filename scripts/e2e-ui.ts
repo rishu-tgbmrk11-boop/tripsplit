@@ -48,12 +48,22 @@ const results: { name: string; ok: boolean; detail: string }[] = [];
 const phones: Phone[] = [];
 let shotNo = 0;
 
+class Skip extends Error {}
+
+/** ONLY=word runs just the checks whose name contains it (each check builds on the earlier ones). */
+const ONLY = process.env.ONLY?.toLowerCase();
+
 async function check(name: string, fn: () => Promise<string>) {
+  if (ONLY && !name.toLowerCase().includes(ONLY)) return;
   try {
     const detail = await fn();
     results.push({ name, ok: true, detail });
     console.log(`PASS  ${name}\n      ${detail}`);
   } catch (e) {
+    if (e instanceof Skip) {
+      console.log(`SKIP  ${name}\n      ${e.message}`);
+      return;
+    }
     const detail = (e as Error).message.split("\n").slice(0, 3).join(" | ");
     results.push({ name, ok: false, detail });
     console.log(`FAIL  ${name}\n      ${detail}`);
@@ -580,6 +590,48 @@ async function main() {
     await until("settled", async () => /Everyone is settled up/.test(await asha.mainText()));
     await asha.shot("asha-circular");
     return `Asha → Bala → Chirag → Asha, ₹500 each: "Everyone is settled up." with no payments`;
+  });
+
+  // The installed app with no network (needs a production build: the dev server has no service worker).
+  const off = await newPhone(browser, "offline");
+  await check("Installable app: manifest and icons; a trip opened once opens again with no network, and changes made offline sync later", async () => {
+    const m = await off.page.request.get(`${BASE}/manifest.webmanifest`);
+    assert(m.ok(), `manifest ${m.status()}`);
+    const man = (await m.json()) as { display: string; icons: { src: string; purpose?: string }[] };
+    assert(man.display === "standalone" && man.icons.some((i) => i.purpose === "maskable"), `manifest ${JSON.stringify(man).slice(0, 120)}`);
+    for (const i of man.icons) assert((await off.page.request.get(BASE + i.src)).ok(), `icon ${i.src}`);
+    await off.page.goto(`${BASE}/`);
+    await off.page.getByRole("button", { name: /Open the Rajasthan demo trip/ }).click();
+    await off.page.waitForURL(/\/t\//);
+    await off.page.getByRole("banner").getByText("Live", { exact: true }).waitFor();
+    const reg = await off.page.evaluate(async () => Boolean(await navigator.serviceWorker?.getRegistration()));
+    if (!reg) throw new Skip("no service worker on this server (dev mode); run against a production build or the live site");
+    const pathname = new URL(off.page.url()).pathname;
+    await until("this trip page to be saved on the phone", () => off.page.evaluate(async (p) => Boolean(await caches.match(p)), pathname), 15_000);
+    const ctx = off.page.context();
+    await ctx.setOffline(true);
+    try {
+      await off.page.reload();
+      await off.page.getByText(/^Offline\./).waitFor();
+      const header = (await off.page.getByRole("banner").innerText()).replace(/\s+/g, " ");
+      assert(/Rajasthan Trip/.test(header), `offline header ${header}`);
+      // Add an expense with no network: kept on the phone.
+      await off.page.getByRole("button", { name: "Expense", exact: true }).click();
+      await fillExpense(off, { amount: "150", title: "Chai at the dhaba", category: "Food" });
+      await off.dialog.getByRole("button", { name: /^Add ₹150/ }).click();
+      await off.waitDialogGone();
+      await off.page.getByText(/1 change saved on this phone/).waitFor();
+      await off.shot("offline-trip");
+      // Home and back, still offline (full page loads served by the service worker).
+      await off.page.goto(`${BASE}/`);
+      await off.page.getByRole("button", { name: /Rajasthan Trip/ }).first().click();
+      await off.page.getByText(/^Offline\./).waitFor();
+    } finally {
+      await ctx.setOffline(false);
+    }
+    await off.page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const synced = await until("the offline expense to sync", async () => (await off.toast(/Synced 1 change made offline/).count()) > 0);
+    return `manifest standalone with ${man.icons.length} icons; reloaded the trip with the network off: it opened from the phone's copy; an expense added offline waited on the phone and synced ${synced.ms} ms after the network came back`;
   });
 
   await browser.close();

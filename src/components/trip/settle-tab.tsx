@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Check, Copy, Lock, LockOpen, MessageCircle, QrCode, Smartphone, Sparkles, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Copy, FileSpreadsheet, Lock, LockOpen, MessageCircle, QrCode, Smartphone, Sparkles, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -8,6 +8,7 @@ import { CATEGORIES } from "@/lib/engine";
 import { CATEGORY_LABEL } from "@/lib/labels";
 import { formatDateTime, formatPlainDate } from "@/lib/time";
 import { clientId } from "@/lib/client/api";
+import { downloadTripCsv } from "@/lib/client/download";
 import { Avatar, Button, Card, cx, SectionTitle, Sheet } from "../ui";
 import { useT } from "./context";
 import { CATEGORY_COLOR } from "./meta";
@@ -152,6 +153,12 @@ export function SettleTab() {
       )}
 
       <Analysis />
+
+      {t.s.expenses.length > 0 && (
+        <Button variant="secondary" className="mt-4 w-full" onClick={() => downloadTripCsv(t.s)}>
+          <FileSpreadsheet className="size-4" /> Download as a spreadsheet (CSV)
+        </Button>
+      )}
 
       {t.isAdmin && (
         <div className="mt-6">

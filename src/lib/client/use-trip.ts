@@ -13,6 +13,30 @@ const LIVE_POLL_MS = 30_000;
 export type TripStatus = "loading" | "ready" | "no-session" | "error";
 
 /**
+ * The last snapshot this phone saw, per trip and person, so the trip opens instantly and also
+ * with no network (the installed app's offline mode). The server's copy always wins once it
+ * arrives.
+ */
+const snapKey = (tripId: string, memberId: string) => `tripsplit:snap:${tripId}:${memberId}`;
+function saveSnap(s: Snapshot) {
+  try {
+    window.localStorage.setItem(snapKey(s.trip.id, s.me.memberId), JSON.stringify(s));
+  } catch {
+    /* storage full or blocked: the app still works online */
+  }
+}
+function loadSnap(tripId: string, memberId: string | undefined): Snapshot | null {
+  if (!memberId) return null;
+  try {
+    const raw = window.localStorage.getItem(snapKey(tripId, memberId));
+    const s = raw ? (JSON.parse(raw) as Snapshot) : null;
+    return s?.me?.memberId === memberId ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Loads a trip and keeps it in sync. Each open screen holds a live connection
  * (/api/trips/:id/events) that announces the trip's new revision the moment anyone changes it,
  * and then fetches the new snapshot. If that connection is down, the screen polls every 3 s with
@@ -52,6 +76,7 @@ export function useTrip(tripId: string) {
       setStatus("ready");
       setError(null);
       setTripName(tripId, s.trip.name);
+      saveSnap(s);
     },
     [tripId],
   );
@@ -72,9 +97,22 @@ export function useTrip(tripId: string) {
       } catch (err) {
         if (err instanceof ClientError && err.status === 0) {
           setOffline(true);
+          // Nothing shown yet: open the copy saved on this phone, if there is one.
+          if (revRef.current == null) {
+            const cached = loadSnap(tripId, s?.memberId);
+            if (cached) {
+              revRef.current = cached.trip.rev;
+              setSnapshot(cached);
+              setStatus("ready");
+            } else {
+              setStatus((st) => (st === "ready" ? st : "error"));
+              setError("You're offline, and this trip hasn't been opened on this phone before. Connect once and it will open offline after that.");
+            }
+          }
           return;
         }
         if (err instanceof ClientError && (err.status === 401 || err.status === 404)) {
+          if (s?.memberId) window.localStorage.removeItem(snapKey(tripId, s.memberId));
           setStatus(err.status === 401 ? "no-session" : "error");
           setError(err.message);
           return;
@@ -141,6 +179,12 @@ export function useTrip(tripId: string) {
   useEffect(() => {
     if (!token) return;
     revRef.current = null;
+    // Show this phone's last copy at once; the fresh one replaces it a moment later.
+    const cached = loadSnap(tripId, sessionRef.current?.memberId);
+    if (cached) {
+      setSnapshot(cached);
+      setStatus("ready");
+    }
     refresh(true);
     const tick = () => {
       if (outboxRef.current.length) void flush();
