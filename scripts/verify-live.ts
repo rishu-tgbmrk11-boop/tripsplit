@@ -408,6 +408,33 @@ async function main() {
     return `total ₹8,400, 3 categories, 3 days; paid vs consumed per person; plan: ${a.settlements.map((x) => `${nm(x.fromId)} → ${nm(x.toId)} ₹${x.amount / 100}`).join(", ")}; closed trip refuses new expenses (409) but records payments; everyone at 0 afterwards`;
   });
 
+  await check("Settle-up: only the payer or the receiver can record or undo a payment, and other phones see it", async () => {
+    const t = await newTrip();
+    const riya = await call(`/api/join/${t.code}`, { name: "Riya" });
+    const karan = await call(`/api/join/${t.code}`, { name: "Karan" });
+    const R = { id: riya.data.memberId as string, token: riya.data.token as string };
+    const K = { id: karan.data.memberId as string, token: karan.data.token as string };
+    // Karan pays a ₹1,000 cab for Riya and himself, so Riya owes Karan ₹500. Aman (admin) is not in it.
+    await must(t.tripId, K.token, exp("Cab", 100000, K.id, new Date().toISOString(), { participantMode: "some", participants: [R.id, K.id] }));
+    const pay = () => ({ op: "transfer.add", id: rid("t"), fromId: R.id, toId: K.id, amount: 50000, method: "upi" });
+    const byAdmin = await op(t.tripId, t.admin.token, pay());
+    assert(byAdmin.status === 403, `admin recording someone else's payment -> ${byAdmin.status}`);
+    const before = await snap(t.tripId, t.admin.token);
+    assert(before.transfers.length === 0, "a refused payment was saved");
+    const rev0 = before.trip.rev;
+    const p = pay();
+    await must(t.tripId, R.token, p); // the payer: "I paid"
+    const seen = await call<Snapshot>(`/api/trips/${t.tripId}?since=${rev0}`, undefined, t.admin.token);
+    assert(seen.data.transfers?.some((x) => x.id === p.id), "Aman's next poll didn't show Riya's payment");
+    const undoByAdmin = await op(t.tripId, t.admin.token, { op: "transfer.delete", transferId: p.id });
+    assert(undoByAdmin.status === 403, `admin undoing someone else's payment -> ${undoByAdmin.status}`);
+    await must(t.tripId, K.token, { op: "transfer.delete", transferId: p.id }); // the receiver can undo it
+    await must(t.tripId, K.token, pay()); // the receiver: "I got it"
+    const end = analyse(await snap(t.tripId, R.token));
+    assert(end.people.every((x) => x.net === 0), "balances not zero after the receiver recorded it");
+    return `admin outside the payment: record 403, undo 403, nothing saved; Riya (payer) records it and Aman's next poll shows it (rev ${rev0} → ${seen.data.trip.rev}); Karan (receiver) can undo it and record it; everyone at 0`;
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed against ${BASE}`);
   process.exit(failed.length ? 1 : 0);

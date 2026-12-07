@@ -356,6 +356,30 @@ describe("Section 5: circular debts", () => {
     expect(an.settlements).toEqual([]);
     expect(an.people.every((p) => p.net === 0)).toBe(true);
   });
+
+  it("only the payer or the receiver can record or undo a payment; nobody else, not even an admin", async () => {
+    const t = await startedTrip();
+    const riya = await join(t.code, "Riya");
+    const karan = await join(t.code, "Karan");
+    // Riya owes Karan. Aman (admin) and anyone else are outsiders to that payment.
+    await op(t.tripId, karan.token, equalExpense(uid("e"), "Cab", 100000, karan.id, new Date().toISOString(), { participantMode: "some", participants: [riya.id, karan.id] }));
+    const pay = (token: string) => op(t.tripId, token, { op: "transfer.add", id: uid("x"), fromId: riya.id, toId: karan.id, amount: 50000, method: "upi" });
+    await expectApiError(pay(t.admin.token), 403, /Only Riya or Karan/);
+    let s = await snap(t.tripId, t.admin.token);
+    expect(s.transfers).toHaveLength(0);
+
+    await pay(riya.token); // the payer says "I paid"
+    s = await snap(t.tripId, t.admin.token);
+    expect(s.transfers).toHaveLength(1);
+    const first = s.transfers[0].id;
+    await expectApiError(op(t.tripId, t.admin.token, { op: "transfer.delete", transferId: first }), 403);
+    await op(t.tripId, karan.token, { op: "transfer.delete", transferId: first }); // the receiver can undo it
+
+    await pay(karan.token); // the receiver says "I got it"
+    s = await snap(t.tripId, t.admin.token);
+    expect(s.transfers).toHaveLength(1);
+    expect(s.transfers[0].createdBy).toBe(karan.id);
+  });
 });
 
 describe("Section 5: two people editing at the same time", () => {

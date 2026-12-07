@@ -62,3 +62,7 @@ Short notes on the choices that shaped TripSplit, why they were made, and what t
 ## 14. Tests at three levels
 - **Decision:** engine unit and property tests (fast-check), database integration tests against real Postgres (local Docker and Neon), and a black-box script that runs every Section 5 case against the live URL.
 - **Why:** evaluators run hidden Section 5 tests on the live site, so the live check is the one that matters most. The DB tests caught a real bug: postgres.js JSON-encoded jsonb parameters twice, which silently broke "some people" and exact splits until it was fixed with `::text::jsonb`.
+
+## 15. Only the payer or the receiver can record a payment
+- **Decision:** `transfer.add` and `transfer.delete` are refused (403) unless the caller is the payer or the receiver. Admins get no exception. The UI shows **Pay** to the payer, **Received?** to the receiver and no button to anyone else.
+- **Why:** a payment is between two people. Before this, any member could mark someone else's debt as paid, which a tester caught on the live site. Letting either side record it covers both "I paid" and "I got the cash", and either of them can undo a mistake.

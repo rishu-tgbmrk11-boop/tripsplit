@@ -78,9 +78,15 @@ export function SettleTab() {
                   <b>{s.fromId === t.me.id ? "You" : t.name(s.fromId)}</b> <ArrowRight className="inline size-3.5 text-zinc-400" /> <b>{s.toId === t.me.id ? "you" : t.name(s.toId)}</b>
                   <span className="block text-base font-bold tabular">{t.money(s.amount)}</span>
                 </span>
-                <Button size="sm" variant={s.fromId === t.me.id ? "primary" : "secondary"} onClick={() => setPay(s)}>
-                  {s.fromId === t.me.id ? "Pay" : "Settle"}
-                </Button>
+                {s.fromId === t.me.id ? (
+                  <Button size="sm" variant="primary" onClick={() => setPay(s)}>
+                    Pay
+                  </Button>
+                ) : s.toId === t.me.id ? (
+                  <Button size="sm" variant="secondary" onClick={() => setPay(s)}>
+                    Received?
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -130,7 +136,7 @@ export function SettleTab() {
                     {x.pending && " · saved on this phone, syncs when online"}
                   </span>
                 </span>
-                {!t.closed && !x.pending && (t.isAdmin || [x.fromId, x.toId, x.createdBy].includes(t.me.id)) && (
+                {!t.closed && !x.pending && (x.fromId === t.me.id || x.toId === t.me.id) && (
                   <button
                     className="rounded-full p-2 text-zinc-400 hover:bg-zinc-100"
                     aria-label="Undo payment"
@@ -208,6 +214,10 @@ export function SettleTab() {
 function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: number }; onClose: () => void }) {
   const t = useT();
   const to = t.byId.get(s.toId)!;
+  const payer = t.name(s.fromId);
+  // Only the two people in a payment get this sheet (the server enforces the same rule).
+  // The payer pays and says "I paid"; the receiver shows a QR, nudges, and says "I got it".
+  const iPay = s.fromId === t.me.id;
   const [qr, setQr] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -216,7 +226,7 @@ function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: n
   // A friendly nudge in the group's usual chat app. UPI links aren't clickable inside WhatsApp,
   // so the UPI ID is spelled out.
   const reminder =
-    `Hi ${t.name(s.fromId)}! TripSplit settle-up for "${t.s.trip.name}": you owe ${to.name} ${t.money(s.amount)}.` +
+    `Hi ${payer}! TripSplit settle-up for "${t.s.trip.name}": you owe ${to.name} ${t.money(s.amount)}.` +
     (to.upiId ? ` UPI ID: ${to.upiId}.` : "") +
     ` Details: ${typeof window !== "undefined" ? window.location.origin : ""}/t/${t.s.trip.id}?tab=settle`;
 
@@ -229,7 +239,7 @@ function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: n
     try {
       await t.run(
         { op: "transfer.add", id: clientId(), fromId: s.fromId, toId: s.toId, amount: s.amount, method },
-        { success: `Recorded: ${t.name(s.fromId)} paid ${t.name(s.toId)} ${t.money(s.amount)}` },
+        { success: iPay ? `Recorded: you paid ${to.name} ${t.money(s.amount)}` : `Recorded: ${payer} paid you ${t.money(s.amount)}` },
       );
       onClose();
     } catch {
@@ -237,54 +247,72 @@ function PaySheet({ s, onClose }: { s: { fromId: string; toId: string; amount: n
     }
   }
 
+  const qrBlock = (
+    <>
+      <Button variant="secondary" className="w-full" onClick={() => setShowQr((v) => !v)}>
+        <QrCode className="size-4" /> {showQr ? "Hide" : "Show"} {iPay ? "QR to scan from another phone" : `your UPI QR for ${payer} to scan`}
+      </Button>
+      {showQr && qr && (
+        <div className="flex justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt="UPI payment QR code" className="size-56 rounded-xl ring-1 ring-zinc-200" />
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <Sheet open onClose={onClose} title={`${t.name(s.fromId)} → ${to.name}`}>
+    <Sheet open onClose={onClose} title={iPay ? `You → ${to.name}` : `${payer} → you`}>
       <div className="space-y-4 pb-3">
         <p className="text-center text-4xl font-bold tabular">{t.money(s.amount)}</p>
-        {link ? (
-          <>
-            <a href={link} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-brand-600 font-semibold text-white shadow-sm">
-              <Smartphone className="size-5" /> Pay with any UPI app
-            </a>
-            <p className="-mt-2 text-center text-xs text-zinc-500">
-              Opens GPay, PhonePe, Paytm or BHIM with {to.name}&apos;s UPI ID ({to.upiId}) and the amount filled in.
+        {iPay ? (
+          link ? (
+            <>
+              <a href={link} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-brand-600 font-semibold text-white shadow-sm">
+                <Smartphone className="size-5" /> Pay with any UPI app
+              </a>
+              <p className="-mt-2 text-center text-xs text-zinc-500">
+                Opens GPay, PhonePe, Paytm or BHIM with {to.name}&apos;s UPI ID ({to.upiId}) and the amount filled in.
+              </p>
+              {qrBlock}
+            </>
+          ) : (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {inr
+                ? `${to.name} hasn't added a UPI ID yet. Pay however you like and mark it below.`
+                : "UPI links work for INR trips. Pay however you like and mark it below."}
             </p>
-            <Button variant="secondary" className="w-full" onClick={() => setShowQr((v) => !v)}>
-              <QrCode className="size-4" /> {showQr ? "Hide" : "Show"} QR to scan from another phone
-            </Button>
-            {showQr && qr && (
-              <div className="flex justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qr} alt="UPI payment QR code" className="size-56 rounded-xl ring-1 ring-zinc-200" />
-              </div>
-            )}
-          </>
+          )
         ) : (
-          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {inr
-              ? `${to.name} hasn't added a UPI ID yet. They can add it on the People tab; until then, pay however you like and mark it below.`
-              : "UPI links work for INR trips. Pay however you like and mark it below."}
-          </p>
-        )}
-        {s.fromId !== t.me.id && (
-          <a
-            href={`https://wa.me/?text=${encodeURIComponent(reminder)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-50 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200"
-          >
-            <MessageCircle className="size-4" /> Remind {t.name(s.fromId)} on WhatsApp
-          </a>
+          <>
+            {link ? (
+              qrBlock
+            ) : (
+              inr && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  Add your UPI ID on the People tab so {payer} can pay you in one tap.
+                </p>
+              )
+            )}
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(reminder)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-50 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200"
+            >
+              <MessageCircle className="size-4" /> Remind {payer} on WhatsApp
+            </a>
+          </>
         )}
         <div className="rounded-2xl bg-white p-3 ring-1 ring-zinc-200">
-          <p className="text-sm font-semibold">Already paid?</p>
-          <p className="text-xs text-zinc-500">Recording it updates everyone&apos;s balances.</p>
+          <p className="text-sm font-semibold">{iPay ? "Already paid?" : `Got the money from ${payer}?`}</p>
+          <p className="text-xs text-zinc-500">Recording it updates everyone&apos;s balances. Only you and {iPay ? to.name : payer} can record or undo it.</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Button variant="primary" loading={busy === "upi"} disabled={busy !== null} onClick={() => markPaid("upi")}>
-              Paid by UPI
+              {iPay ? "Paid by UPI" : "Received by UPI"}
             </Button>
             <Button variant="secondary" loading={busy === "cash"} disabled={busy !== null} onClick={() => markPaid("cash")}>
-              Paid in cash
+              {iPay ? "Paid in cash" : "Received in cash"}
             </Button>
           </div>
         </div>

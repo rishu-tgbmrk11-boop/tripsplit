@@ -54,7 +54,7 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 - Total trip cost, cost per day and per person, and each person's paid vs consumed (bar chart plus table).
 - Category breakdown (donut chart) and day-by-day spending (stacked bars by category), plus the biggest expense.
 - **Settlement plan with the minimum number of payments**, for example "3 payments settle everything, instead of 7 if everyone paid back each payer".
-- Each payment has a **Settle** button: it opens a UPI deep link (`upi://pay`, pre-filled with payee, amount and note) and a QR code, then records the payment as paid by UPI or cash, which updates everyone's balance. Payments can be undone.
+- Only the two people in a payment can act on it. The payer gets **Pay**: a UPI deep link (`upi://pay`, pre-filled with payee, amount and note) and a QR code, then "Paid by UPI" or "Paid in cash". The receiver gets **Received?**: their UPI QR to show, a WhatsApp reminder, and "Received by UPI" or "Received in cash". Everyone else, admins included, just sees the plan; the server refuses anyone else's attempt to record or undo it (403). Recording a payment updates every phone's balances on its next poll (within about 3 seconds).
 
 ---
 
@@ -85,7 +85,7 @@ In the demo, Neha joins on Day 4 at 10:30. She is not charged for the Jaipur hot
 
 ## Edge cases (PS Section 5) and how they were verified
 
-Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The same script also checks every Section 4 requirement that can be tested over HTTP (trip fields and currency, invites and roles, sync between people, stop editing and every travel mode, exact splits and fixed costs, closing and settling). The last live run passed 16/16.
+Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The same script also checks every Section 4 requirement that can be tested over HTTP (trip fields and currency, invites and roles, sync between people, stop editing and every travel mode, exact splits and fixed costs, closing and settling, and that only the payer or receiver can record or undo a payment while the other phones see it). The last live run passed 17/17.
 
 | Scenario | What TripSplit does | Verified by |
 |---|---|---|

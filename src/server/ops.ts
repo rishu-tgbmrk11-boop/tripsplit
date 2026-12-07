@@ -757,13 +757,18 @@ async function transferAdd(ctx: Ctx, input: Op<"transfer.add">) {
   const from = members.find((m) => m.id === input.fromId);
   const to = members.find((m) => m.id === input.toId);
   if (!from || !to) throw badRequest("Both people must be on this trip.");
+  // A payment is between two people, so only they can record it: the payer ("I paid") or the
+  // receiver ("I got it"). Nobody else, admins included, can mark someone else's debt as paid.
+  if (ctx.caller.memberId !== from.id && ctx.caller.memberId !== to.id) {
+    throw forbidden(`Only ${from.name} or ${to.name} can record this payment.`);
+  }
   await ctx.sql`
     insert into transfers (id, trip_id, from_member, to_member, amount_paise, occurred_at, method, note, created_by)
     values (${input.id}, ${ctx.trip.id}, ${from.id}, ${to.id}, ${input.amount}, ${input.occurredAt ?? new Date().toISOString()}::timestamptz,
       ${input.method}, ${input.note ?? null}, ${ctx.caller.memberId})`;
   await ctx.log(
     "transfer.add",
-    `${from.name} paid ${to.name} ${ctx.money(input.amount)}${input.method === "upi" ? " via UPI" : input.method === "cash" ? " in cash" : ""}${ctx.caller.memberId !== from.id ? ` (recorded by ${ctx.caller.name})` : ""}`,
+    `${from.name} paid ${to.name} ${ctx.money(input.amount)}${input.method === "upi" ? " via UPI" : input.method === "cash" ? " in cash" : ""}${ctx.caller.memberId !== from.id ? ` (marked received by ${ctx.caller.name})` : ""}`,
   );
   return { transferId: input.id };
 }
@@ -774,8 +779,8 @@ async function transferDelete(ctx: Ctx, input: Op<"transfer.delete">) {
     from transfers where id = ${input.transferId} and trip_id = ${ctx.trip.id} and deleted_at is null`;
   if (!row) return null;
   const me = ctx.caller.memberId;
-  if (ctx.caller.role !== "admin" && ![row.fromId, row.toId, row.createdBy].includes(me)) {
-    throw forbidden("Only the two people involved (or an admin) can undo a payment.");
+  if (me !== row.fromId && me !== row.toId) {
+    throw forbidden("Only the two people in a payment can undo it.");
   }
   await ctx.sql`update transfers set deleted_at = now() where id = ${input.transferId}`;
   await ctx.log(

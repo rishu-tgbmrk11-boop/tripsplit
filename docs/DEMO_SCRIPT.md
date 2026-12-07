@@ -30,7 +30,8 @@ Shows a multi-stop trip, a late joiner, expenses and the final settlement, using
 - **Do:** switch back to **Aman**, open **Balances**, scroll down and tap **Close trip**.
 - **Do:** show the analysis: total ₹12,600, paid vs consumed chart, category donut, day-by-day bars.
 - **Do:** scroll up to **Settle up**: "Three payments, Karan, Riya and Neha each pay Aman, instead of seven if everyone paid back each payer. This is the fewest possible."
-- **Do:** tap **Settle** on Neha → Aman to show the UPI link and QR, then **Paid by UPI**. Her balance goes to zero.
+- **Do:** tap **Received?** on Neha → you to show Aman's UPI QR and the WhatsApp reminder, then **Received by UPI**. Her balance goes to zero.
+- **Say:** "Only Neha or Aman can mark this payment; nobody else in the group can, not even the admin."
 
 ### 1:50 to 2:00 · Wrap up
 - **Say:** "Money is integer paise in deterministic code, every Section 5 edge case is tested against the live site, and edits from two phones never overwrite each other. Code and README are on GitHub."
