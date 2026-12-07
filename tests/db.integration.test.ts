@@ -271,6 +271,37 @@ describe("Section 5: person leaves early", () => {
     expect(a.people.find((p) => p.memberId === karan)!.net).toBe(-100000);
   });
 
+  it("'leaving now' uses the exact second, so an expense added just before still charges them", async () => {
+    const t = await startedTrip();
+    const { result } = await op(t.tripId, t.admin.token, { op: "member.add", name: "Karan" });
+    const karan = (result as { memberId: string }).memberId;
+    const e = uid("e");
+    const { occurredAt: _drop, ...parking } = equalExpense(e, "Parking", 30000, t.admin.id, "");
+    void _drop;
+    await op(t.tripId, t.admin.token, parking);
+    await op(t.tripId, t.admin.token, { op: "member.update", memberId: karan, leftNow: true });
+    const s = await snap(t.tripId, t.admin.token);
+    const left = s.members.find((m) => m.id === karan)!.leftAt!;
+    expect(new Date(left).getTime()).toBeGreaterThan(new Date(s.expenses.find((x) => x.id === e)!.occurredAt).getTime());
+    expect(shareOf(s, e).get(karan)).toBe(15000);
+    // A member may only say this for themself.
+    const riya = await join(t.code, "Riya");
+    await expectApiError(op(t.tripId, riya.token, { op: "member.update", memberId: t.admin.id, leftNow: true }), 403);
+  });
+
+  it("an admin adding someone who 'joins now' charges them only from that second", async () => {
+    const t = await startedTrip();
+    const e = uid("e");
+    const { occurredAt: _drop, ...tea } = equalExpense(e, "Tea", 6000, t.admin.id, "");
+    void _drop;
+    await op(t.tripId, t.admin.token, tea);
+    const { result } = await op(t.tripId, t.admin.token, { op: "member.add", name: "Neha", joinedNow: true });
+    const neha = (result as { memberId: string }).memberId;
+    const s = await snap(t.tripId, t.admin.token);
+    expect(s.members.find((m) => m.id === neha)!.joinedAt).not.toBeNull();
+    expect(shareOf(s, e).get(neha) ?? 0).toBe(0);
+  });
+
   it("refuses an exit date that would leave an expense with nobody to split among", async () => {
     const t = await startedTrip();
     const { result } = await op(t.tripId, t.admin.token, { op: "member.add", name: "Karan" });

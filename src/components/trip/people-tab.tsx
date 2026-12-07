@@ -156,7 +156,14 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
   const canEdit = isSelf || t.isAdmin;
   const [name, setName] = useState(member.name);
   const [upi, setUpi] = useState(member.upiId ?? "");
-  const [leftAt, setLeftAt] = useState(member.leftAt ? utcToWall(member.leftAt, t.tz) : "");
+  const [leftAt, setLeftAtState] = useState(member.leftAt ? utcToWall(member.leftAt, t.tz) : "");
+  // "Use now" means this very second (stamped by the server), not the start of the minute, so an
+  // expense added a few seconds before leaving still includes them.
+  const [leftNow, setLeftNow] = useState(false);
+  const setLeftAt = (v: string) => {
+    setLeftAtState(v);
+    setLeftNow(false);
+  };
   const [joinedAt, setJoinedAt] = useState(member.joinedAt ? utcToWall(member.joinedAt, t.tz) : "");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -263,12 +270,19 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
                   className="h-11 shrink-0"
                   loading={busy === "left"}
                   disabled={busy !== null || !leftAt}
-                  onClick={() => act("left", { leftAt: wallToUtcIso(leftAt, t.tz) }, `${member.name} marked as left`)}
+                  onClick={() => act("left", leftNow ? { leftNow: true } : { leftAt: wallToUtcIso(leftAt, t.tz) }, `${member.name} marked as left`)}
                 >
                   <LogOut className="size-4" /> Set
                 </Button>
               </div>
-              <button type="button" className="mt-2 text-xs font-semibold text-brand-600" onClick={() => setLeftAt(utcToWall(new Date(), t.tz))}>
+              <button
+                type="button"
+                className="mt-2 text-xs font-semibold text-brand-600"
+                onClick={() => {
+                  setLeftAtState(utcToWall(new Date(), t.tz));
+                  setLeftNow(true);
+                }}
+              >
                 Use now
               </button>
               {member.leftAt && (
@@ -405,15 +419,22 @@ function AddMemberSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const [name, setName] = useState("");
   const [lateJoiner, setLateJoiner] = useState(false);
-  const [joinedAt, setJoinedAt] = useState(utcToWall(new Date(), t.tz));
+  const [joinedAt, setJoinedAtState] = useState(utcToWall(new Date(), t.tz));
+  // Left at "now": the server stamps the exact second it is added.
+  const [joinedTouched, setJoinedTouched] = useState(false);
+  const setJoinedAt = (v: string) => {
+    setJoinedAtState(v);
+    setJoinedTouched(true);
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function save() {
     if (!name.trim()) return setErr("Type a name.");
     setBusy(true);
     setErr(null);
+    const when = !lateJoiner ? { joinedAt: null } : joinedTouched ? { joinedAt: wallToUtcIso(joinedAt, t.tz) } : { joinedNow: true };
     try {
-      await t.run({ op: "member.add", name: name.trim(), joinedAt: lateJoiner ? wallToUtcIso(joinedAt, t.tz) : null }, { success: `${name.trim()} added`, quiet: true });
+      await t.run({ op: "member.add", name: name.trim(), ...when }, { success: `${name.trim()} added`, quiet: true });
       onClose();
     } catch (e) {
       setErr((e as Error).message);

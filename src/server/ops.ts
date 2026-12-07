@@ -238,13 +238,14 @@ async function memberAdd(ctx: Ctx, input: Op<"member.add">) {
   if (members.length >= 30) throw badRequest("A trip can have at most 30 people.");
   const id = newId();
   const order = Math.max(-1, ...members.map((m) => m.order)) + 1;
+  const joinedAt = input.joinedNow ? new Date().toISOString() : (input.joinedAt ?? null);
   await ctx.sql`
     insert into members (id, trip_id, name, role, joined_at, claimed, sort_order)
-    values (${id}, ${ctx.trip.id}, ${input.name}, 'member', ${input.joinedAt ?? null}::timestamptz, false, ${order})`;
+    values (${id}, ${ctx.trip.id}, ${input.name}, 'member', ${joinedAt}::timestamptz, false, ${order})`;
   await ctx.log(
     "member.add",
-    input.joinedAt
-      ? `${ctx.caller.name} added ${input.name} (joined ${formatDateTime(input.joinedAt, ctx.trip.timezone)})`
+    joinedAt
+      ? `${ctx.caller.name} added ${input.name} (joined ${formatDateTime(joinedAt, ctx.trip.timezone)})`
       : `${ctx.caller.name} added ${input.name} to the trip`,
   );
   return { memberId: id };
@@ -259,7 +260,7 @@ async function memberUpdate(ctx: Ctx, input: Op<"member.update">) {
   if (input.version !== undefined && input.version !== target.version) {
     throw conflict(`${target.name}'s details were changed by someone else a moment ago. The latest version is loaded now.`);
   }
-  if ((input.name !== undefined || input.upiId !== undefined || input.leftAt !== undefined) && !isSelf && !isAdmin) {
+  if ((input.name !== undefined || input.upiId !== undefined || input.leftAt !== undefined || input.leftNow) && !isSelf && !isAdmin) {
     throw forbidden("You can only change your own details. Ask a trip admin to change someone else's.");
   }
   if ((input.joinedAt !== undefined || input.role !== undefined) && !isAdmin) {
@@ -273,7 +274,7 @@ async function memberUpdate(ctx: Ctx, input: Op<"member.update">) {
   }
 
   const joinedAt = input.joinedAt !== undefined ? input.joinedAt : target.joinedAt;
-  const leftAt = input.leftAt !== undefined ? input.leftAt : target.leftAt;
+  const leftAt = input.leftNow ? new Date().toISOString() : input.leftAt !== undefined ? input.leftAt : target.leftAt;
   const datesChanged = joinedAt !== target.joinedAt || leftAt !== target.leftAt;
   if (datesChanged) {
     assertOpen(ctx);
@@ -312,7 +313,7 @@ async function memberUpdate(ctx: Ctx, input: Op<"member.update">) {
 
   const tz = ctx.trip.timezone;
   const who = isSelf ? target.name : `${ctx.caller.name} marked ${target.name}`;
-  if (input.leftAt !== undefined && leftAt !== target.leftAt) {
+  if ((input.leftAt !== undefined || input.leftNow) && leftAt !== target.leftAt) {
     await ctx.log(
       "member.left",
       leftAt

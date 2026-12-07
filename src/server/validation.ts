@@ -80,7 +80,9 @@ export const opInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("trip.reopen") }),
   z.object({ op: z.literal("trip.rotateInvite") }),
 
-  z.object({ op: z.literal("member.add"), name, joinedAt: instant.nullish() }),
+  // joinedNow / leftNow: "right now" by the server's clock, to the millisecond (the same clock
+  // that stamps expenses), instead of a minute picked on a phone.
+  z.object({ op: z.literal("member.add"), name, joinedAt: instant.nullish(), joinedNow: z.literal(true).optional() }),
   z.object({
     op: z.literal("member.update"),
     memberId: id,
@@ -89,6 +91,7 @@ export const opInput = z.discriminatedUnion("op", [
     upiId: upi.optional(),
     joinedAt: instant.nullable().optional(),
     leftAt: instant.nullable().optional(),
+    leftNow: z.literal(true).optional(),
     role: z.enum(["admin", "member"]).optional(),
   }),
   z.object({ op: z.literal("member.remove"), memberId: id }),
