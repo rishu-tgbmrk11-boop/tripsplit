@@ -84,7 +84,7 @@ In the demo, Neha joins on Day 4 at 10:30. She is not charged for the Jaipur hot
 
 ## Edge cases (PS Section 5) and how they were verified
 
-Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The last live run passed 10/10.
+Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The same script also checks every Section 4 requirement that can be tested over HTTP (trip fields and currency, invites and roles, sync between people, stop editing and every travel mode, exact splits and fixed costs, closing and settling). The last live run passed 16/16.
 
 | Scenario | What TripSplit does | Verified by |
 |---|---|---|
