@@ -10,7 +10,17 @@ function Fit({ points }: { points: [number, number][] }) {
   const map = useMap();
   const key = points.map((p) => p.join(",")).join(";");
   useEffect(() => {
-    if (points.length >= 2) map.fitBounds(points, { padding: [24, 24] });
+    if (points.length < 2) return;
+    const fit = () => {
+      map.invalidateSize();
+      map.fitBounds(points, { padding: [24, 24] });
+    };
+    fit();
+    // The container can change size after the first fit (late layout, rotation); Leaflet
+    // keeps the old size and cuts off the end of the route unless it is told and refits.
+    const ro = new ResizeObserver(fit);
+    ro.observe(map.getContainer());
+    return () => ro.disconnect();
     // Only refit when the stops actually move, not on every sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key]);
@@ -29,7 +39,7 @@ export default function RouteMap({ stops, legs }: { stops: StopDTO[]; legs: LegD
     segs.push({ a, b, mode: legs.find((l) => l.fromStopId === a.id && l.toStopId === b.id)?.mode ?? "car" });
   }
   return (
-    <div className="h-44 overflow-hidden rounded-2xl ring-1 ring-zinc-200">
+    <div className="h-52 overflow-hidden rounded-2xl ring-1 ring-zinc-200">
       <MapContainer center={points[0]} zoom={6} scrollWheelZoom={false} attributionControl className="h-full w-full">
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap" />
         {segs.map((s) => (
