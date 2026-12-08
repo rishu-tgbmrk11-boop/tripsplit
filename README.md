@@ -88,7 +88,7 @@ In the demo, Neha joins on Day 4 at 10:30. She is not charged for the Jaipur hot
 
 Every case is covered three times: engine unit tests, database integration tests against real Postgres, and a black-box script that runs against the live URL over HTTP (`npm run verify:live -- https://tripsplit-gilt.vercel.app`). The same script also checks every Section 4 requirement that can be tested over HTTP (trip fields and currency, invites and roles, sync between people, stop editing and every travel mode, exact splits and fixed costs, closing and settling, and that only the payer or receiver can record or undo a payment while the other phones see it), and times the real-time push: another person's open connection hears each change 150 to 350 ms after it is sent. The last live run passed 18/18.
 
-A second script drives the real UI in Chrome as four phones at once (Aman, Riya, Karan and Neha, each with their own session) and plays the Rajasthan trip through every Section 4 requirement and Section 5 case by tapping, typing and reading the screen, plus the bonus features (currency conversion, the installed app opening with no network). It measures how long each change takes to show up on the other phones (usually 200 to 500 ms) and saves screenshots. Run it with `npx tsx scripts/e2e-ui.ts https://tripsplit-gilt.vercel.app`. The last live run passed 23/23.
+A second script drives the real UI in Chrome as four phones at once (Aman, Riya, Karan and Neha, each with their own session) and plays the Rajasthan trip through every Section 4 requirement and Section 5 case by tapping, typing and reading the screen, plus the bonus features (currency conversion, the installed app opening with no network). It measures how long each change takes to show up on the other phones (usually 200 to 500 ms) and saves screenshots. Run it with `npx tsx scripts/e2e-ui.ts https://tripsplit-gilt.vercel.app`. The last live run passed 23/23, after the stress-test fixes were deployed.
 
 | Scenario | What TripSplit does | Verified by |
 |---|---|---|
@@ -104,6 +104,16 @@ A second script drives the real UI in Chrome as four phones at once (Aman, Riya,
 | Travel mode changed between two stops | Mode is stored per journey (from-stop, to-stop), versioned; only that journey changes, and a stale change gets a 409. | DB tests, live script |
 
 The live script also checks the Section 9 demo numbers: total ₹12,600; Aman paid ₹9,000 and consumed ₹4,100; Neha consumed ₹300; plan Karan → Aman ₹2,900, Riya → Aman ₹1,700, Neha → Aman ₹300.
+
+### Stress tests: every feature at its worst case
+
+[docs/FEATURES_AND_STRESS_TESTS.md](docs/FEATURES_AND_STRESS_TESTS.md) lists every feature, down to the small ones, with the worst case it was pushed to and the result. Three more scripts do the pushing, against a local production build:
+
+- `scripts/stress.ts` (**25/25**): 30 people and 40 stops (the limits), 600 expenses and 200 payments in one trip (balances still sum to zero to the paisa, ₹8,511 crore in total), 30 phones editing one expense at the same moment (exactly one wins), the same expense sent 10 times at once (saved once), 12 people joining at once and racing to the 30-person cap, closing the trip mid-flood, every kind of broken request (always a clear 4xx, never a crash), other trips' and removed people's tokens, 30 phones listening live (all heard the change within 39 ms).
+- `scripts/stress-screens.ts` (**10/10**): a 320 px phone with the longest names, crore amounts, 30 people and 40 stops (nothing spills off any tab or any of 15 sheets), HTML and script in titles (shown as text, never run), a double tap on Save, a reply lost after the server saved it, a save that hangs, a reload while offline, slow 3G: every expense saved exactly once.
+- `scripts/stress-ui.ts`: every screen timed on a phone with the CPU slowed 4×, with 40 and with 600 expenses.
+
+They found 12 bugs, all fixed and re-tested: among them, the Balances tab blocking a slow phone for 640 ms (now about 115 ms), long lists blocking for 577 ms (now about 140 ms), saves waiting on the network (now instant), crore amounts spilling off small screens, and "leaves at…" still showing after someone had left.
 
 ## Extra features
 
@@ -139,7 +149,8 @@ The next six are aimed at what actually goes wrong on Indian group trips: one pe
 - **Activity feed** of who changed what.
 - **Undo** for deleted stops, expenses and payments.
 - **Split by shares** (2:1:1) on top of equal and exact.
-- **Expense filters:** all, involving me, fixed costs; expenses grouped by trip day with a "Day X of Y" header.
+- **Expense filters and search:** all, involving me, fixed costs, or search by title, payer or note; expenses grouped by trip day with a "Day X of Y" header; long trips show 60 at a time with "Show more".
+- **Saves never wait on the network:** a new expense or payment appears at once ("Saving…") and is sent in the background; if the network is gone it simply waits on the phone.
 - **Category guessed from the title.**
 - **Safe retries** (idempotent adds, automatic reload on 409 conflicts).
 - **Close and reopen** the trip, with a "Close & settle up" nudge for the admin once the last day has passed.
