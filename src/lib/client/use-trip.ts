@@ -7,8 +7,9 @@ import { loadOutbox, markWaiting, QUEUEABLE, saveOutbox, withOutbox, type Queued
 import { getSession, saveSession, setTripName, switchMember, tokenFor, type TripSession } from "./session";
 
 const POLL_MS = 3000;
-/** While the live connection is up, polling is only a slow safety net. */
-const LIVE_POLL_MS = 30_000;
+/** While the live connection is up, polling is only a safety net: it bounds how stale a phone
+ *  can get if a live update is ever lost on the way (seen once on live: 20 s with a 30 s net). */
+const LIVE_POLL_MS = 10_000;
 /** How long a save may hang before the phone treats it as "no network". */
 const SAVE_TIMEOUT_MS = 15_000;
 const giveUpAfter = (ms: number) => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined);
