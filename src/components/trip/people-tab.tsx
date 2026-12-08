@@ -265,7 +265,7 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
               <p className="text-sm font-semibold">Leaving early?</p>
               <p className="text-xs text-zinc-500">From this time on, {isSelf ? "you" : member.name} won&apos;t be charged for new expenses.</p>
               <div className="mt-2 flex gap-2">
-                <input type="datetime-local" className={inputCls + " text-sm"} value={leftAt} onChange={(e) => setLeftAt(e.target.value)} />
+                <input type="datetime-local" className={inputCls + " text-sm"} value={leftAt} onChange={(e) => setLeftAt(e.target.value)} aria-label="Leaves at" />
                 <Button
                   variant="secondary"
                   className="h-11 shrink-0"
@@ -302,7 +302,7 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
             <p className="text-sm font-semibold">Admin</p>
             <p className="text-xs text-zinc-500">Join time decides which earlier expenses they share. Empty = on the trip from the start.</p>
             <div className="mt-2 flex gap-2">
-              <input type="datetime-local" className={inputCls + " text-sm"} value={joinedAt} onChange={(e) => setJoinedAt(e.target.value)} />
+              <input type="datetime-local" className={inputCls + " text-sm"} value={joinedAt} onChange={(e) => setJoinedAt(e.target.value)} aria-label="Joined at" />
               <Button
                 variant="secondary"
                 className="h-11 shrink-0"
@@ -469,7 +469,7 @@ function AddMemberSheet({ onClose }: { onClose: () => void }) {
         </div>
         {lateJoiner && (
           <Field label="Joins at">
-            <input type="datetime-local" className={inputCls} value={joinedAt} onChange={(e) => setJoinedAt(e.target.value)} />
+            <input type="datetime-local" className={inputCls} value={joinedAt} onChange={(e) => setJoinedAt(e.target.value)} aria-label="Joined at" />
           </Field>
         )}
         {err && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}

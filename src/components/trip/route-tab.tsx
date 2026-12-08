@@ -109,13 +109,8 @@ export function RouteTab() {
           const last = i === stops.length - 1;
           return (
             <div key={stop.id}>
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setStopSheet({ mode: "edit", stop })}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setStopSheet({ mode: "edit", stop })}
-                className="block w-full cursor-pointer text-left"
-              >
+              {/* The whole card opens the stop on tap; the stop's name is the keyboard-reachable button. */}
+              <div onClick={() => setStopSheet({ mode: "edit", stop })} className="block w-full cursor-pointer text-left">
                 <Card className="flex gap-3 p-3.5 transition-colors hover:ring-brand-200">
                   <div
                     className={cx(
@@ -127,7 +122,9 @@ export function RouteTab() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="truncate font-semibold">{stop.name}</p>
+                      <button type="button" data-stop-name className="truncate text-left font-semibold">
+                        {stop.name}
+                      </button>
                       {spent > 0 && <span className="shrink-0 text-xs font-medium text-zinc-500 tabular">{t.money(spent)}</span>}
                     </div>
                     {stop.placeDetail && <p className="truncate text-xs text-zinc-500">{stop.placeDetail}</p>}
@@ -164,7 +161,7 @@ export function RouteTab() {
                     <button
                       onClick={() => !t.closed && setLegSheet({ from: stop, to: next, leg })}
                       className="hit-area inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-semibold text-zinc-700 ring-1 ring-zinc-200 hover:ring-brand-300"
-                      aria-label={`Travel mode from ${stop.name} to ${next.name}`}
+                      aria-label={`${MODE_LABEL[mode]}: travel mode from ${stop.name} to ${next.name}`}
                     >
                       <Icon className="size-4 text-brand-600" /> {MODE_LABEL[mode]}
                     </button>

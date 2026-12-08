@@ -123,7 +123,7 @@ class Phone {
   }
   /** Order of stops on the Route tab. */
   async route() {
-    return this.page.locator("main [role=button] p.font-semibold").allInnerTexts();
+    return this.page.locator("main [data-stop-name]").allInnerTexts();
   }
   async legMode(from: string, to: string) {
     return (await this.page.getByRole("button", { name: `Travel mode from ${from} to ${to}` }).innerText()).trim();

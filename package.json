@@ -11,7 +11,8 @@
     "db:migrate": "tsx scripts/migrate.mts",
     "typecheck": "tsc --noEmit",
     "verify:live": "tsx scripts/verify-live.ts",
-    "test:db": "vitest run tests"
+    "test:db": "vitest run tests",
+    "test:a11y": "tsx scripts/a11y.ts"
   },
   "dependencies": {
     "fractional-indexing": "^4.0.0",

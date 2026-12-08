@@ -22,13 +22,34 @@
   --color-saffron-50: #fff6ec;
   --color-saffron-100: #ffe8cc;
   --color-saffron-500: #f7861b;
-  --color-saffron-600: #e06f06;
+  /* Text and button shades chosen for WCAG AA contrast (4.5:1) on white and on the page. */
+  --color-saffron-600: #c2410c;
+  --color-saffron-700: #9a3412;
+  --color-zinc-400: #6e6e78;
+  --color-zinc-500: #5f5f69;
+  --color-emerald-600: #047857;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
+}
+
+/* A clear focus ring for keyboard users (taps don't show it). */
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 body {

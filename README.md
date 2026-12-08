@@ -115,6 +115,23 @@ The live script also checks the Section 9 demo numbers: total ₹12,600; Aman pa
 
 They found 12 bugs, all fixed and re-tested: among them, the Balances tab blocking a slow phone for 640 ms (now about 115 ms), long lists blocking for 577 ms (now about 140 ms), saves waiting on the network (now instant), crore amounts spilling off small screens, and "leaves at…" still showing after someone had left.
 
+### Testing at a glance
+
+| Suite | What it covers | Command | Result |
+|---|---|---|---|
+| Unit and property tests | Money engine (splits, rounding, late joiners, settlement, by-item split, currency), voice parser, CSV export; fast-check property tests (splits always sum to the total, balances to zero) | `npm test` | 80/80 |
+| Database integration tests | Every server operation against a real Postgres: permissions, races, idempotent retries, closing the trip | `npm run test:db` | included above |
+| Four-phone browser test | PS Section 9 trip and every Section 5 edge case tapped through on four phones | `npx tsx scripts/e2e-ui.ts <url>` | 23/23 (live) |
+| Live smoke test | API, security headers, demo numbers, real-time push on the deployed site | `npm run verify:live -- <url>` | 18/18 (live) |
+| Stress tests | The three scripts above | see above | 25/25, 10/10 |
+| Accessibility | axe-core (WCAG 2.1 A and AA) on every tab and sheet on a phone | `npm run test:a11y -- <url>` | 0 violations |
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the type check, lint, unit and database tests (on a throwaway Postgres) and the production build on every push.
+
+### Accessibility
+
+Every screen passes axe-core's WCAG 2.1 A and AA rules: text colours meet 4.5:1 contrast, every input and icon button has a label, sheets are dialogs with a focusable close button and close on Escape, the tab bar, chips and switches expose their state to screen readers (`aria-current`, `aria-pressed`, `role="switch"`), keyboard focus shows a clear ring, animations calm down when the phone asks for reduced motion, and charts are labelled images with the exact numbers also shown as text.
+
 ## Extra features
 
 All of these work on the live site.

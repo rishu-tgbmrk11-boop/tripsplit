@@ -16,7 +16,7 @@ export function amountSize(text: string, big = false) {
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 const VARIANT: Record<Variant, string> = {
   primary: "bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-700 shadow-sm shadow-brand-600/20",
-  accent: "bg-saffron-500 text-white hover:bg-saffron-600 shadow-sm shadow-saffron-500/20",
+  accent: "bg-saffron-600 text-white hover:bg-saffron-700 shadow-sm shadow-saffron-500/20",
   secondary: "bg-white text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-50",
   ghost: "text-zinc-700 hover:bg-zinc-100",
   danger: "bg-rose-600 text-white hover:bg-rose-700",
