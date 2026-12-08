@@ -54,8 +54,7 @@ export async function loadSnapshot(sql: Tx, tripId: string, me: { memberId: stri
         from transfers where trip_id = ${tripId} and deleted_at is null) x) as transfers,
       (select coalesce(json_agg(a order by a.id desc), '[]'::json) from (
         select id, member_id as "memberId", kind, message, created_at as "createdAt"
-        from activity where trip_id = ${tripId} order by id desc limit 60) a) as activity,
-      now() as now
+        from activity where trip_id = ${tripId} order by id desc limit 60) a) as activity
   `;
   if (!row?.trip) throw notFound("This trip does not exist (or was deleted).");
   const t = row.trip;
@@ -148,5 +147,8 @@ export async function loadSnapshot(sql: Tx, tripId: string, me: { memberId: stri
     message: a.message as string,
     createdAt: iso(a.createdAt),
   }));
-  return { trip, me, members, stops, legs, expenses, transfers, activity, serverTime: iso(row.now) };
+  // The app server's clock: the same clock that stamps "now" for expenses, joins and exits, so
+  // "has Karan left yet?" never compares two clocks (a database clock even half a second behind
+  // kept showing "leaves at…" after the exit).
+  return { trip, me, members, stops, legs, expenses, transfers, activity, serverTime: new Date().toISOString() };
 }

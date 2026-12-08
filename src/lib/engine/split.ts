@@ -1,7 +1,20 @@
 import type { Paise } from "./money";
 import type { EngineContext, EngineExpense, EngineMember, ExclusionReason, ExpenseSplit } from "./types";
 
-const ts = (iso: string) => new Date(iso).getTime();
+/**
+ * ISO timestamp -> epoch ms, remembered: a big trip asks about the same few hundred instants
+ * tens of thousands of times (every person on every expense), and parsing dominated the work.
+ */
+const tsCache = new Map<string, number>();
+export const ts = (iso: string): number => {
+  let v = tsCache.get(iso);
+  if (v === undefined) {
+    if (tsCache.size > 50_000) tsCache.clear();
+    v = new Date(iso).getTime();
+    tsCache.set(iso, v);
+  }
+  return v;
+};
 
 /**
  * The instant used to decide who was on the trip for an expense.

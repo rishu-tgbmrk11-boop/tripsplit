@@ -8,9 +8,19 @@ export const instant = z
   .string()
   .refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date-time")
   .transform((s) => new Date(s).toISOString());
+// Characters that print as nothing (zero-width spaces, direction marks, control codes). Text made
+// only of these looks blank on every screen, so it is refused like an empty name.
+const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF\s]/g;
+const visible = (v: string) => v.replace(INVISIBLE, "").length > 0;
+// Control codes (newlines, tabs) inside one-line text become spaces.
+const oneLine = (v: string) => v.replace(/[\u0000-\u001F\u007F]+/g, " ").trim();
+
 export const money = z.number().int("Amount must be in whole paise").min(1, "Amount must be more than zero").max(MAX_AMOUNT_PAISE, "Amount is too large");
-export const name = z.string().trim().min(1, "Name is required").max(40, "Name is too long (40 characters max)");
-export const placeName = z.string().trim().min(1, "Stop name is required").max(80);
+export const name = z
+  .string()
+  .transform(oneLine)
+  .pipe(z.string().min(1, "Name is required").max(40, "Name is too long (40 characters max)").refine(visible, "Name is required"));
+export const placeName = z.string().transform(oneLine).pipe(z.string().min(1, "Stop name is required").max(80).refine(visible, "Stop name is required"));
 export const notes = z.string().trim().max(500).nullish().transform((v) => (v ? v : null));
 export const mode = z.enum(TRAVEL_MODES);
 export const lat = z.number().min(-90).max(90).nullish();
@@ -31,7 +41,7 @@ export const place = z.object({
 });
 
 export const expenseFields = z.object({
-  title: z.string().trim().min(1, "Give the expense a title").max(80),
+  title: z.string().transform(oneLine).pipe(z.string().min(1, "Give the expense a title").max(80).refine(visible, "Give the expense a title")),
   amount: money,
   category: z.enum(CATEGORIES),
   occurredAt: instant,
@@ -57,7 +67,7 @@ export const expenseFields = z.object({
 
 export const createTripInput = z
   .object({
-    name: z.string().trim().min(1, "Trip name is required").max(60),
+    name: z.string().transform(oneLine).pipe(z.string().min(1, "Trip name is required").max(60).refine(visible, "Trip name is required")),
     origin: place,
     destination: place,
     startDate: plainDate,
@@ -78,7 +88,7 @@ export const opInput = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("trip.update"),
     version: z.number().int(),
-    name: z.string().trim().min(1).max(60).optional(),
+    name: z.string().transform(oneLine).pipe(z.string().min(1).max(60).refine(visible, "Trip name is required")).optional(),
     startDate: plainDate.optional(),
     endDate: plainDate.optional(),
     currency: z.string().length(3).optional(),

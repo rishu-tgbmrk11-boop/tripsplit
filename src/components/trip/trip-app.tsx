@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExpenseDTO, Snapshot } from "@/lib/dto";
-import { analyseTrip, computeSplit, formatMoney, tripContext, type ExpenseSplit } from "@/lib/engine";
+import { analyseTrip, formatMoney, tripContext } from "@/lib/engine";
 import { daysBetween, formatPlainDate, utcToDate } from "@/lib/time";
 import { engineInputs } from "@/lib/to-engine";
 import { useTrip } from "@/lib/client/use-trip";
@@ -104,7 +104,9 @@ function TripScreen({ id }: { id: string }) {
     if (!me) return null;
     const inputs = engineInputs(s);
     const engineCtx = tripContext(s.trip);
-    const splits = new Map<string, ExpenseSplit>(inputs.expenses.map((e) => [e.id, computeSplit(e, inputs.members, engineCtx)]));
+    // One pass of the engine: the analysis already splits every expense.
+    const analysis = analyseTrip(inputs.meta, inputs.members, inputs.expenses, inputs.transfers);
+    const splits = analysis.splits;
     const byId = new Map(s.members.map((m) => [m.id, m]));
     return {
       s,
@@ -112,7 +114,7 @@ function TripScreen({ id }: { id: string }) {
       isAdmin: s.me.role === "admin",
       closed: s.trip.status === "closed",
       byId,
-      analysis: analyseTrip(inputs.meta, inputs.members, inputs.expenses, inputs.transfers),
+      analysis,
       splits,
       engineCtx,
       tz: s.trip.timezone,
@@ -120,7 +122,7 @@ function TripScreen({ id }: { id: string }) {
       run,
       openExpense: (expense, preset) => {
         if (expense?.pending) {
-          toast("This expense is saved on this phone", { description: "You can edit it once it has synced." });
+          toast(expense.sending ? "Still saving this expense" : "This expense is saved on this phone", { description: "You can edit it once it has synced." });
           return;
         }
         setExpenseSheet({ open: true, expense: expense ?? null, preset });

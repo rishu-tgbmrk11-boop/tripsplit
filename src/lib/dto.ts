@@ -85,6 +85,8 @@ export interface ExpenseDTO {
   fx?: ExpenseFx | null;
   /** Saved on this phone while offline, not on the server yet. */
   pending?: boolean;
+  /** Shown at once while the first send is on its way (pending, but not offline). */
+  sending?: boolean;
 }
 
 export interface ExpenseFx {
@@ -106,6 +108,7 @@ export interface TransferDTO {
   createdBy: string | null;
   createdAt: string;
   pending?: boolean;
+  sending?: boolean;
 }
 
 export interface ActivityDTO {

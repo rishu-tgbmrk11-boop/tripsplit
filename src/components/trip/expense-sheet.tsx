@@ -144,6 +144,14 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; warn: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Focus the amount once the sheet has painted: focusing during the first render forced the whole
+  // page to lay out in the same frame, a visible stall on slower phones.
+  const amountRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (expense) return;
+    const id = requestAnimationFrame(() => setTimeout(() => amountRef.current?.focus({ preventScroll: true }), 0));
+    return () => cancelAnimationFrame(id);
+  }, [expense]);
 
   // Live sync: if someone else saves or deletes this expense while it's open here, say so at
   // once. Saving the old version would be refused (409), so nobody's change is lost either way.
@@ -547,7 +555,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
             inputMode="decimal"
             placeholder="0"
             value={amount}
-            autoFocus={!expense}
+            ref={amountRef}
             onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
             aria-label="Amount"
           />

@@ -149,7 +149,7 @@ The next six are aimed at what actually goes wrong on Indian group trips: one pe
 
 ## Tech stack
 
-- **Next.js 16 (App Router) + React 19 + TypeScript**, Tailwind CSS v4, lucide-react icons, sonner toasts, recharts charts, react-leaflet with OpenStreetMap tiles, qrcode.
+- **Next.js 16 (App Router) + React 19 + TypeScript**, Tailwind CSS v4, lucide-react icons, sonner toasts, hand-drawn SVG charts (no chart library), react-leaflet with OpenStreetMap tiles, qrcode.
 - **PostgreSQL** via postgres.js: Neon (Singapore) in production, Docker locally. zod validates every request.
 - **Vercel**, Singapore region (`sin1`), next to the database.
 - **Google Gemini API** (optional) for the stop guide and bill scanning; Photon (Komoot) for place search; OSRM (OpenStreetMap routing) for road distances; Frankfurter (ECB reference rates) for suggested exchange rates. All are called from the phone or server with no key except Gemini, and the app works without any of them.
@@ -215,7 +215,7 @@ See `.env.example`. No key is committed.
 
 ## Declared libraries and boilerplate
 
-The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ESLint). Everything else was written during the event. Open-source libraries used: next, react, react-dom, tailwindcss, postgres (postgres.js), zod, recharts, leaflet, react-leaflet, lucide-react, sonner, qrcode, nanoid, fractional-indexing, server-only, vitest, fast-check, tsx, eslint, playwright-core (browser test only). External services: Neon, Vercel, OpenStreetMap tiles, Photon geocoding, OSRM routing, Frankfurter exchange rates, Google Gemini API.
+The project started from `create-next-app` (Next.js 16, TypeScript, Tailwind, ESLint). Everything else was written during the event. Open-source libraries used: next, react, react-dom, tailwindcss, postgres (postgres.js), zod, leaflet, react-leaflet, lucide-react, sonner, qrcode, nanoid, fractional-indexing, server-only, vitest, fast-check, tsx, eslint, playwright-core (browser test only). External services: Neon, Vercel, OpenStreetMap tiles, Photon geocoding, OSRM routing, Frankfurter exchange rates, Google Gemini API.
 
 ## Known limitations
 

@@ -531,7 +531,7 @@ async function main() {
     for (const want of [/Final settlement/i, /Karan\s*Aman\s*₹2,900/, /You\s*Aman\s*₹1,700/, /Neha\s*Aman\s*₹300/, /Total\s*₹12,600/, /Paid vs\. consumed/, /By category/, /Day by day/]) {
       assert(want.test(text), `Riya's Balances lack ${want}`);
     }
-    const charts = await riya.page.locator("main svg.recharts-surface").count();
+    const charts = await riya.page.locator(`main svg[role="img"]`).count();
     assert(charts >= 3, `only ${charts} charts`);
     await riya.shot("riya-final-settlement");
     await riya.page.locator("main").getByText("Day by day").scrollIntoViewIfNeeded();

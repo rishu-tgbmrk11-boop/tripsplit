@@ -1,29 +1,41 @@
 "use client";
-import { CalendarClock, CloudOff, Download, Receipt } from "lucide-react";
+import { CalendarClock, CloudOff, Download, Receipt, Search } from "lucide-react";
 import { useState } from "react";
 import type { ExpenseDTO } from "@/lib/dto";
 import { formatMoney, rateToInput } from "@/lib/engine";
 import { formatDay, formatTime, tripDayOf, utcToDate } from "@/lib/time";
 import { downloadTripCsv } from "@/lib/client/download";
-import { Button, Card, Chip, cx, Empty, Pill } from "../ui";
+import { amountSize, Button, Card, Chip, cx, Empty, Pill } from "../ui";
 import { useT } from "./context";
 import { CATEGORY_BG, CATEGORY_ICON } from "./meta";
+
+const PAGE = 60;
 
 export function ExpensesTab() {
   const t = useT();
   const [filter, setFilter] = useState<"all" | "mine" | "planned">("all");
+  const [query, setQuery] = useState("");
+  // Long trips render the newest rows first and the rest on request, so the tab opens at once
+  // even with hundreds of expenses.
+  const [limit, setLimit] = useState(PAGE);
   const { expenses } = t.s;
   const me = t.me.id;
 
   const myShare = (e: ExpenseDTO) => t.splits.get(e.id)?.shares.get(me) ?? 0;
-  const list = expenses.filter((e) =>
-    filter === "all" ? true : filter === "planned" ? e.isPlanned : e.paidBy === me || myShare(e) > 0,
+  const q = query.trim().toLowerCase();
+  const list = expenses.filter(
+    (e) =>
+      (filter === "all" ? true : filter === "planned" ? e.isPlanned : e.paidBy === me || myShare(e) > 0) &&
+      (!q || e.title.toLowerCase().includes(q) || t.name(e.paidBy).toLowerCase().includes(q) || (e.notes ?? "").toLowerCase().includes(q)),
   );
+  const shown = list.slice(0, limit);
 
   const groups = new Map<string, ExpenseDTO[]>();
-  for (const e of list) {
+  for (const e of shown) {
     const d = utcToDate(e.occurredAt, t.tz);
-    groups.set(d, [...(groups.get(d) ?? []), e]);
+    const g = groups.get(d);
+    if (g) g.push(e);
+    else groups.set(d, [e]);
   }
   const myTotal = t.analysis.people.find((p) => p.memberId === me)?.consumed ?? 0;
 
@@ -50,12 +62,12 @@ export function ExpensesTab() {
       <div className="grid grid-cols-2 gap-3">
         <Card className="p-3.5">
           <p className="text-xs text-zinc-500">Trip total</p>
-          <p className="text-xl font-bold tabular">{t.money(t.analysis.total)}</p>
+          <p className={cx("font-bold leading-tight tabular [overflow-wrap:anywhere]", amountSize(t.money(t.analysis.total)))}>{t.money(t.analysis.total)}</p>
           <p className="text-[11px] text-zinc-500">{t.analysis.expenseCount} expense{t.analysis.expenseCount === 1 ? "" : "s"}</p>
         </Card>
         <Card className="p-3.5">
           <p className="text-xs text-zinc-500">Your share</p>
-          <p className="text-xl font-bold tabular">{t.money(myTotal)}</p>
+          <p className={cx("font-bold leading-tight tabular [overflow-wrap:anywhere]", amountSize(t.money(myTotal)))}>{t.money(myTotal)}</p>
           {t.s.trip.budgetPaise ? (
             <p className="text-[11px] text-zinc-500">Budget {t.money(t.s.trip.budgetPaise)} for the group</p>
           ) : (
@@ -66,13 +78,13 @@ export function ExpensesTab() {
       {t.s.trip.budgetPaise ? <BudgetBar spent={t.analysis.total} budget={t.s.trip.budgetPaise} money={t.money} /> : null}
 
       <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
-        <Chip active={filter === "all"} onClick={() => setFilter("all")}>
+        <Chip active={filter === "all"} onClick={() => { setFilter("all"); setLimit(PAGE); }}>
           All
         </Chip>
-        <Chip active={filter === "mine"} onClick={() => setFilter("mine")}>
+        <Chip active={filter === "mine"} onClick={() => { setFilter("mine"); setLimit(PAGE); }}>
           Involving me
         </Chip>
-        <Chip active={filter === "planned"} onClick={() => setFilter("planned")}>
+        <Chip active={filter === "planned"} onClick={() => { setFilter("planned"); setLimit(PAGE); }}>
           <CalendarClock className="size-4" /> Fixed costs
         </Chip>
         <Chip onClick={() => downloadTripCsv(t.s)} title="Download every expense, share and balance as a spreadsheet" className="ml-auto">
@@ -80,7 +92,23 @@ export function ExpensesTab() {
         </Chip>
       </div>
 
-      {list.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">Nothing here with this filter.</p>}
+      {expenses.length > 8 && (
+        <label className="mt-3 flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-brand-500">
+          <Search className="size-4 text-zinc-400" />
+          <input
+            className="w-full bg-transparent text-sm outline-none"
+            placeholder="Search expenses or who paid"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(PAGE);
+            }}
+            aria-label="Search expenses"
+          />
+        </label>
+      )}
+
+      {list.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">{q ? `No expense matches “${query.trim()}”.` : "Nothing here with this filter."}</p>}
 
       {[...groups.entries()].map(([date, items]) => {
         const day = tripDayOf(items[0].occurredAt, t.s.trip.startDate, t.tz);
@@ -112,11 +140,14 @@ export function ExpensesTab() {
                         <span className="line-clamp-2 font-medium leading-snug">{e.title}</span>
                         {e.isPlanned && <Pill tone="brand">Fixed</Pill>}
                       </span>
-                      {e.pending && (
-                        <span className="flex items-center gap-1 text-[11px] font-medium text-zinc-500">
-                          <CloudOff className="size-3" /> Saved on this phone, syncs when online
-                        </span>
-                      )}
+                      {e.pending &&
+                        (e.sending ? (
+                          <span className="text-[11px] font-medium text-zinc-400">Saving…</span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-zinc-500">
+                            <CloudOff className="size-3" /> Saved on this phone, syncs when online
+                          </span>
+                        ))}
                       <span className="block truncate text-xs text-zinc-500">
                         {paidByMe ? "You" : t.name(e.paidBy)} paid · {e.splitType === "exact" ? "exact split" : e.splitType === "shares" ? "by shares" : `split ${n} way${n === 1 ? "" : "s"}`} ·{" "}
                         {formatTime(e.occurredAt, t.tz)}
@@ -156,6 +187,13 @@ export function ExpensesTab() {
           </section>
         );
       })}
+      {list.length > shown.length && (
+        <div className="mt-4 text-center">
+          <Button variant="secondary" onClick={() => setLimit((l) => l + PAGE * 2)}>
+            Show {Math.min(PAGE * 2, list.length - shown.length)} more ({list.length - shown.length} left)
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

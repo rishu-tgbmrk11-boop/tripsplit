@@ -73,7 +73,17 @@ const SCHEMA = {
 const unavailable = () =>
   new ApiError(503, "scan_unavailable", "Couldn't read the bill right now. Enter it by hand, it only takes a few taps.");
 
+/** JPEG, PNG or WebP, judged by the file's first bytes (not by what the phone says it is). */
+function looksLikePhoto(image: string): boolean {
+  const head = Buffer.from(image.slice(0, 24), "base64");
+  const jpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const png = head.subarray(0, 4).toString("hex") === "89504e47";
+  const webp = head.subarray(0, 4).toString("latin1") === "RIFF" && head.subarray(8, 12).toString("latin1") === "WEBP";
+  return jpeg || png || webp;
+}
+
 export async function scanBill(image: string, mime: string): Promise<ScanSuggestion> {
+  if (!looksLikePhoto(image)) throw new ApiError(422, "not_a_photo", "That file isn't a photo. Take a picture of the bill, or enter it by hand.");
   if (!geminiConfigured()) throw unavailable();
   const out = await geminiJson(
     [{ inline_data: { mime_type: mime, data: image } }, { text: PROMPT }],

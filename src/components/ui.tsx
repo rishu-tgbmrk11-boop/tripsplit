@@ -6,6 +6,13 @@ export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
 
+/** Font size for a big amount, stepped down for long ones (₹6,06,68,287.20) so it fits a small phone. */
+export function amountSize(text: string, big = false) {
+  const n = text.length;
+  if (big) return n <= 10 ? "text-3xl" : n <= 13 ? "text-2xl" : "text-xl";
+  return n <= 10 ? "text-xl" : n <= 12 ? "text-lg" : "text-base";
+}
+
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 const VARIANT: Record<Variant, string> = {
   primary: "bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-700 shadow-sm shadow-brand-600/20",
@@ -164,11 +171,11 @@ export function Sheet({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
-      <div className="animate-fade absolute inset-0 bg-zinc-900/40 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="animate-fade absolute inset-0 bg-zinc-900/45" onClick={onClose} />
       <div className="animate-sheet relative flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background shadow-2xl sm:rounded-3xl">
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
-          <h3 className="text-lg font-semibold">{title}</h3>
-          <button onClick={onClose} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-200/60" aria-label="Close">
+        <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
+          <h3 className="min-w-0 pt-1 text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h3>
+          <button onClick={onClose} className="shrink-0 rounded-full p-2 text-zinc-500 hover:bg-zinc-200/60" aria-label="Close">
             <X className="size-5" />
           </button>
         </div>
@@ -201,5 +208,5 @@ export function Pill({ tone = "zinc", children }: { tone?: "zinc" | "brand" | "g
     red: "bg-rose-50 text-rose-700",
     amber: "bg-amber-50 text-amber-700",
   }[tone];
-  return <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold", t)}>{children}</span>;
+  return <span className={cx("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold", t)}>{children}</span>;
 }

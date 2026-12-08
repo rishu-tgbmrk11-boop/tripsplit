@@ -15,6 +15,18 @@ export interface Queued {
   token: string;
   queuedAt: string;
   label: string;
+  /** True while the first, live send is on its way: the change is shown at once instead of
+   *  after the round trip. Cleared if that send finds no network. */
+  sending?: boolean;
+  /** Message to show once the server has it. */
+  success?: string;
+}
+
+/** After a send found no network: from now on the change waits on this phone, and keeps the
+ *  time it was made (a live send leaves the time to the server's clock). */
+export function markWaiting(q: Queued): Queued {
+  if (!q.sending) return q;
+  return { ...q, sending: false, success: undefined, op: { occurredAt: q.queuedAt, ...q.op } };
 }
 
 const key = (tripId: string) => `tripsplit:outbox:v1:${tripId}`;
@@ -23,7 +35,8 @@ export function loadOutbox(tripId: string): Queued[] {
   try {
     const raw = localStorage.getItem(key(tripId));
     const list = raw ? (JSON.parse(raw) as Queued[]) : [];
-    return Array.isArray(list) ? list.filter((q) => q && q.op && typeof q.op.id === "string") : [];
+    // A send cut short by closing the app counts as waiting on this phone.
+    return Array.isArray(list) ? list.filter((q) => q && q.op && typeof q.op.id === "string").map(markWaiting) : [];
   } catch {
     return [];
   }
@@ -71,6 +84,7 @@ export function withOutbox(s: Snapshot, list: Queued[]): Snapshot {
         createdAt: q.queuedAt,
         updatedAt: q.queuedAt,
         pending: true,
+        sending: Boolean(q.sending),
       });
     } else if (q.op.op === "transfer.add" && !haveTr.has(q.op.id)) {
       transfers.push({
@@ -84,6 +98,7 @@ export function withOutbox(s: Snapshot, list: Queued[]): Snapshot {
         createdBy: q.memberId,
         createdAt: q.queuedAt,
         pending: true,
+        sending: Boolean(q.sending),
       });
     }
   }

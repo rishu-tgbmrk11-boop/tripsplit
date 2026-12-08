@@ -1,8 +1,7 @@
 import type { Paise } from "./money";
-import { computeSplit } from "./split";
+import { computeSplit, ts } from "./split";
 import type { Balance, EngineContext, EngineExpense, EngineMember, EngineTransfer, ExpenseSplit, Settlement } from "./types";
 
-const ts = (iso: string) => new Date(iso).getTime();
 
 export interface BalanceResult {
   balances: Map<string, Balance>;

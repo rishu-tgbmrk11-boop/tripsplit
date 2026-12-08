@@ -13,8 +13,12 @@ function Fit({ points }: { points: [number, number][] }) {
   useEffect(() => {
     if (points.length < 2) return;
     const fit = () => {
-      map.invalidateSize();
-      map.fitBounds(points, { padding: [24, 24] });
+      // Skip while hidden (another tab) or being removed, and don't animate: an animation still
+      // running when the tab switches made Leaflet throw ("_leaflet_pos" of undefined).
+      const el = map.getContainer();
+      if (!el.isConnected || el.clientWidth === 0 || el.clientHeight === 0) return;
+      map.invalidateSize({ animate: false });
+      map.fitBounds(points, { padding: [24, 24], animate: false });
     };
     fit();
     // The container can change size after the first fit (late layout, rotation); Leaflet

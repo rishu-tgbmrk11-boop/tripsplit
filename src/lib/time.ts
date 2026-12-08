@@ -33,10 +33,16 @@ export interface WallParts {
   second: number;
 }
 
+// Intl formatting is slow, and a big trip converts the same timestamps over and over.
+const wallCache = new Map<string, WallParts>();
+
 export function wallParts(date: Date | string, tz: string): WallParts {
+  const key = typeof date === "string" ? `${tz}|${date}` : null;
+  const hit = key ? wallCache.get(key) : undefined;
+  if (hit) return { ...hit };
   const d = typeof date === "string" ? new Date(date) : date;
   const parts = Object.fromEntries(dtf(tz).formatToParts(d).map((p) => [p.type, p.value]));
-  return {
+  const out: WallParts = {
     year: Number(parts.year),
     month: Number(parts.month),
     day: Number(parts.day),
@@ -44,6 +50,11 @@ export function wallParts(date: Date | string, tz: string): WallParts {
     minute: Number(parts.minute),
     second: Number(parts.second),
   };
+  if (key) {
+    if (wallCache.size > 20_000) wallCache.clear();
+    wallCache.set(key, out);
+  }
+  return { ...out };
 }
 
 /** Offset of `tz` from UTC at instant `d`, in minutes (IST = +330). */

@@ -61,7 +61,8 @@ export function PeopleTab() {
                 </span>
               </span>
               <span className={cx("shrink-0 text-right text-sm font-semibold tabular", n > 0 ? "text-emerald-600" : n < 0 ? "text-rose-600" : "text-zinc-400")}>
-                {n === 0 ? "settled" : t.money(n, { signed: true })}
+                {/* Crore-sized balances are shortened here (exact on the person's page). */}
+                {n === 0 ? "settled" : t.money(n, { signed: true }).length > 12 ? t.money(n, { signed: true, compact: true }) : t.money(n, { signed: true })}
                 <span className="block text-[10px] font-medium text-zinc-400">{n > 0 ? "gets back" : n < 0 ? "owes" : ""}</span>
               </span>
             </button>

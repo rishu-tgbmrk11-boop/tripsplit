@@ -2,7 +2,6 @@
 import { ArrowRight, Check, Copy, FileSpreadsheet, ImageIcon, Lock, LockOpen, MessageCircle, QrCode, Share2, Smartphone, Sparkles, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { CATEGORIES } from "@/lib/engine";
 import { CATEGORY_LABEL } from "@/lib/labels";
@@ -10,7 +9,8 @@ import { daysBetween, formatDateTime, formatPlainDate } from "@/lib/time";
 import { drawRecap, shareOrDownload } from "@/lib/client/recap";
 import { clientId } from "@/lib/client/api";
 import { downloadTripCsv } from "@/lib/client/download";
-import { Avatar, Button, Card, cx, SectionTitle, Sheet } from "../ui";
+import { amountSize, Avatar, Button, Card, cx, SectionTitle, Sheet } from "../ui";
+import { BarChart, Donut } from "./charts";
 import { useT } from "./context";
 import { CATEGORY_COLOR } from "./meta";
 
@@ -41,7 +41,7 @@ export function SettleTab() {
       {me && (
         <Card className={cx("p-4", me.net > 0 ? "bg-emerald-50 ring-emerald-200" : me.net < 0 ? "bg-rose-50 ring-rose-200" : "")}>
           <p className="text-sm text-zinc-600">{t.closed ? "Final balance" : "Your balance right now"}</p>
-          <p className={cx("text-3xl font-bold tabular", me.net > 0 ? "text-emerald-700" : me.net < 0 ? "text-rose-700" : "text-zinc-800")}>
+          <p className={cx("font-bold leading-tight tabular [overflow-wrap:anywhere]", amountSize(t.money(me.net, { signed: true }), true), me.net > 0 ? "text-emerald-700" : me.net < 0 ? "text-rose-700" : "text-zinc-800")}>
             {me.net === 0 ? "All settled" : me.net > 0 ? `You get back ${t.money(me.net)}` : `You owe ${t.money(-me.net)}`}
           </p>
           <p className="mt-1 text-xs text-zinc-600 tabular">
@@ -135,7 +135,7 @@ export function SettleTab() {
                   {t.name(x.fromId)} paid {t.name(x.toId)} <b className="tabular">{t.money(x.amount)}</b>
                   <span className="block text-[11px] text-zinc-500">
                     {x.method.toUpperCase()} · {formatDateTime(x.occurredAt, t.tz)}
-                    {x.pending && " · saved on this phone, syncs when online"}
+                    {x.pending && (x.sending ? " · saving…" : " · saved on this phone, syncs when online")}
                   </span>
                 </span>
                 {!t.closed && !x.pending && (x.fromId === t.me.id || x.toId === t.me.id) && (
@@ -334,10 +334,21 @@ function Analysis() {
   const a = t.analysis;
   if (a.expenseCount === 0) return null;
   const tick = (v: number) => t.money(v, { compact: true });
-  const people = a.people.map((p) => ({ name: t.name(p.memberId), Paid: p.paid, Consumed: p.consumed }));
+  const people = a.people.map((p) => ({
+    label: t.name(p.memberId).split(" ")[0],
+    title: t.name(p.memberId),
+    segments: [
+      { key: "paid", name: "Paid", color: "#4b45e0", value: p.paid },
+      { key: "share", name: "Share", color: "#f7861b", value: p.consumed },
+    ],
+  }));
   const cats = a.byCategory.map((c) => ({ name: CATEGORY_LABEL[c.category], value: c.total, color: CATEGORY_COLOR[c.category], count: c.count }));
-  const days = a.byDay.map((d) => ({ label: d.day >= 1 ? `D${d.day}` : "Pre", date: d.date, ...Object.fromEntries(CATEGORIES.map((c) => [c, d.byCategory[c]])) }));
   const usedCats = CATEGORIES.filter((c) => a.byDay.some((d) => d.byCategory[c] > 0));
+  const days = a.byDay.map((d) => ({
+    label: d.day >= 1 ? `D${d.day}` : "Pre",
+    title: d.day >= 1 ? `Day ${d.day} (${formatPlainDate(d.date)})` : "Booked before the trip",
+    segments: usedCats.map((c) => ({ key: c, name: CATEGORY_LABEL[c], color: CATEGORY_COLOR[c], value: d.byCategory[c] })),
+  }));
   const days1 = a.byDay.filter((d) => d.day >= 1).length || 1;
 
   return (
@@ -345,72 +356,70 @@ function Analysis() {
       <SectionTitle>{t.closed ? "Final trip analysis" : "Trip analysis so far"}</SectionTitle>
       <RecapButton />
       <div className="grid grid-cols-3 gap-2">
-        <Card className="p-3">
-          <p className="text-[11px] text-zinc-500">Total</p>
-          <p className="text-base font-bold tabular">{t.money(a.total)}</p>
-        </Card>
-        <Card className="p-3">
-          <p className="text-[11px] text-zinc-500">Per day</p>
-          <p className="text-base font-bold tabular">{t.money(Math.round(a.total / days1))}</p>
-        </Card>
-        <Card className="p-3">
-          <p className="text-[11px] text-zinc-500">Avg per person</p>
-          <p className="text-base font-bold tabular">{t.money(Math.round(a.total / Math.max(1, a.people.length)))}</p>
-        </Card>
+        {(
+          [
+            ["Total", a.total],
+            ["Per day", Math.round(a.total / days1)],
+            ["Avg per person", Math.round(a.total / Math.max(1, a.people.length))],
+          ] as const
+        ).map(([label, v]) => {
+          // Three across a small phone: big amounts are shortened (₹6.1Cr), the exact one on hover.
+          const full = t.money(v);
+          return (
+            <Card key={label} className="min-w-0 p-3">
+              <p className="text-[11px] text-zinc-500">{label}</p>
+              <p className="truncate text-base font-bold tabular" title={full}>
+                {full.length > 9 ? t.money(v, { compact: true }) : full}
+              </p>
+            </Card>
+          );
+        })}
       </div>
 
       <Card className="mt-3 p-4">
         <p className="text-sm font-semibold">Paid vs. consumed</p>
         <p className="text-xs text-zinc-500">What each person paid, and their fair share of what they took part in.</p>
-        <div className="mt-2 h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={people} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eee" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} interval={0} tickFormatter={(n: string) => String(n).split(" ")[0].slice(0, 9)} />
-              <YAxis tickFormatter={tick} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={52} />
-              <Tooltip formatter={(v) => t.money(Number(v))} cursor={{ fill: "#f4f4f5" }} />
-              <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Paid" fill="#4b45e0" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Consumed" fill="#f7861b" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="mt-3">
+          <BarChart
+            groups={people}
+            format={tick}
+            ariaLabel="Paid and fair share per person"
+            legend={[
+              { name: "Paid", color: "#4b45e0" },
+              { name: "Fair share", color: "#f7861b" },
+            ]}
+          />
         </div>
-        <table className="mt-2 w-full text-xs tabular">
+        {/* Scrolls sideways inside the card if crore-sized amounts don't fit a small phone. */}
+        <div className="no-scrollbar -mx-1 mt-2 overflow-x-auto px-1">
+          <table className="w-full text-xs tabular">
           <thead className="text-zinc-500">
             <tr>
               <th className="py-1 text-left font-medium">Person</th>
-              <th className="text-right font-medium">Paid</th>
-              <th className="text-right font-medium">Share</th>
-              <th className="text-right font-medium">Net</th>
+              <th className="pl-2 text-right font-medium">Paid</th>
+              <th className="pl-2 text-right font-medium">Share</th>
+              <th className="pl-2 text-right font-medium">Net</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {a.people.map((p) => (
               <tr key={p.memberId}>
-                <td className="py-1.5 font-medium">{t.name(p.memberId)}</td>
-                <td className="text-right">{t.money(p.paid)}</td>
-                <td className="text-right">{t.money(p.consumed)}</td>
-                <td className={cx("text-right font-semibold", p.net > 0 ? "text-emerald-600" : p.net < 0 ? "text-rose-600" : "")}>{t.money(p.net, { signed: true })}</td>
+                <td className="min-w-24 py-1.5 font-medium [overflow-wrap:anywhere]">{t.name(p.memberId)}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{t.money(p.paid)}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{t.money(p.consumed)}</td>
+                <td className={cx("whitespace-nowrap pl-2 text-right font-semibold", p.net > 0 ? "text-emerald-600" : p.net < 0 ? "text-rose-600" : "")}>{t.money(p.net, { signed: true })}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </Card>
 
       <Card className="mt-3 p-4">
         <p className="text-sm font-semibold">By category</p>
         <div className="flex items-center gap-2">
           <div className="size-32 shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={cats} dataKey="value" nameKey="name" innerRadius={34} outerRadius={58} paddingAngle={2} stroke="none">
-                  {cats.map((c) => (
-                    <Cell key={c.name} fill={c.color} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(v) => t.money(Number(v))} />
-              </PieChart>
-            </ResponsiveContainer>
+            <Donut slices={cats} />
           </div>
           <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
             {cats.map((c) => (
@@ -430,18 +439,8 @@ function Analysis() {
         <p className="text-xs text-zinc-500">
           {formatPlainDate(t.s.trip.startDate)} – {formatPlainDate(t.s.trip.endDate)}
         </p>
-        <div className="mt-2 h-52">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={days} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eee" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={tick} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={52} />
-              <Tooltip formatter={(v, n) => [t.money(Number(v)), CATEGORY_LABEL[n as keyof typeof CATEGORY_LABEL] ?? n]} cursor={{ fill: "#f4f4f5" }} />
-              {usedCats.map((c, i) => (
-                <Bar key={c} dataKey={c} stackId="d" fill={CATEGORY_COLOR[c]} radius={i === usedCats.length - 1 ? [4, 4, 0, 0] : undefined} />
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="mt-3">
+          <BarChart groups={days} format={tick} stacked ariaLabel="Spending per day, by category" />
         </div>
       </Card>
 

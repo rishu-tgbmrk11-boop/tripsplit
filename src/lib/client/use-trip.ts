@@ -3,12 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Snapshot } from "@/lib/dto";
 import { api, ClientError, errorMessage } from "./api";
-import { loadOutbox, QUEUEABLE, saveOutbox, withOutbox, type Queued } from "./outbox";
+import { loadOutbox, markWaiting, QUEUEABLE, saveOutbox, withOutbox, type Queued } from "./outbox";
 import { getSession, saveSession, setTripName, switchMember, tokenFor, type TripSession } from "./session";
 
 const POLL_MS = 3000;
 /** While the live connection is up, polling is only a slow safety net. */
 const LIVE_POLL_MS = 30_000;
+/** How long a save may hang before the phone treats it as "no network". */
+const SAVE_TIMEOUT_MS = 15_000;
+const giveUpAfter = (ms: number) => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined);
 
 export type TripStatus = "loading" | "ready" | "no-session" | "error";
 
@@ -139,15 +142,25 @@ export function useTrip(tripId: string) {
       while (outboxRef.current.length) {
         const q = outboxRef.current[0];
         try {
-          const { snapshot: s } = await api<{ snapshot: Snapshot }>(`/api/trips/${tripId}/ops`, { body: q.op, token: q.token });
-          setOutbox(outboxRef.current.slice(1));
+          const { snapshot: s } = await api<{ snapshot: Snapshot }>(`/api/trips/${tripId}/ops`, { body: q.op, token: q.token, signal: giveUpAfter(SAVE_TIMEOUT_MS) });
+          setOutbox(outboxRef.current.filter((x) => x.op.id !== q.op.id));
           apply(s);
-          sent++;
+          if (q.sending) {
+            if (q.success) toast.success(q.success);
+          } else sent++;
         } catch (err) {
-          if (err instanceof ClientError && (err.status === 0 || err.status >= 500)) break; // still offline: try later
+          if (err instanceof ClientError && (err.status === 0 || err.status >= 500)) {
+            // No network (or the server is down): keep everything on this phone and try later.
+            if (outboxRef.current.some((x) => x.sending)) {
+              setOutbox(outboxRef.current.map(markWaiting));
+              setOffline(true);
+              toast("Saved on this phone", { description: "No network right now. It will sync by itself when you're back online." });
+            }
+            break;
+          }
           // The server refused it (trip closed, person removed...): drop it and say why.
-          setOutbox(outboxRef.current.slice(1));
-          toast.error(`Couldn't sync “${q.label}”: ${errorMessage(err)}`);
+          setOutbox(outboxRef.current.filter((x) => x.op.id !== q.op.id));
+          toast.error(`Couldn't ${q.sending ? "save" : "sync"} “${q.label}”: ${errorMessage(err)}`);
         }
       }
     } finally {
@@ -307,8 +320,31 @@ export function useTrip(tripId: string) {
       };
       const canQueue = QUEUEABLE.has(String(op.op)) && typeof op.id === "string" && tk;
       if (canQueue && !navigator.onLine) return queue(); // known offline: don't wait for a timeout
+      if (canQueue) {
+        // Adds show up at once and are sent in the background (in order, behind anything still
+        // waiting), so saving never waits on the network. If the server refuses one, a toast
+        // says why; if there is no network, it simply waits on this phone.
+        const s = sessionRef.current;
+        setOutbox([
+          ...outboxRef.current,
+          {
+            op: op as Queued["op"],
+            memberId: s?.memberId ?? "",
+            token: tk,
+            queuedAt: new Date().toISOString(),
+            label: opts.label ?? String(op.title ?? "payment"),
+            sending: true,
+            success: opts.success,
+          },
+        ]);
+        void flush();
+        return undefined as R;
+      }
       try {
-        const { snapshot: s, result } = await api<{ snapshot: Snapshot; result: R }>(`/api/trips/${tripId}/ops`, { body: op, token: tk });
+        // A save that hangs (a stalled mobile connection) gives up after a while instead of
+        // spinning forever; adds are then kept on the phone and sent again (their ids make a
+        // repeat harmless if the first one did reach the server).
+        const { snapshot: s, result } = await api<{ snapshot: Snapshot; result: R }>(`/api/trips/${tripId}/ops`, { body: op, token: tk, signal: giveUpAfter(SAVE_TIMEOUT_MS) });
         apply(s);
         if (opts.success) toast.success(opts.success);
         return result;
@@ -320,7 +356,7 @@ export function useTrip(tripId: string) {
         throw err;
       }
     },
-    [tripId, apply, refresh, setOutbox],
+    [tripId, apply, refresh, setOutbox, flush],
   );
 
   const actAs = useCallback(
@@ -335,5 +371,5 @@ export function useTrip(tripId: string) {
 
   const view = useMemo(() => (snapshot ? withOutbox(snapshot, outbox) : null), [snapshot, outbox]);
 
-  return { session, snapshot: view, status, error, offline, live, pendingCount: outbox.length, run, refresh, actAs };
+  return { session, snapshot: view, status, error, offline, live, pendingCount: outbox.filter((q) => !q.sending).length, run, refresh, actAs };
 }

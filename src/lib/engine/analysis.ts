@@ -1,7 +1,7 @@
 import { addDays, daysBetween, tripDayOf, utcToDate, wallToUtcIso } from "../time";
 import type { Paise } from "./money";
 import { settleTrip } from "./settle";
-import type { Category, EngineContext, EngineExpense, EngineMember, EngineTransfer, ExclusionReason } from "./types";
+import type { Category, EngineContext, EngineExpense, EngineMember, EngineTransfer, ExclusionReason, ExpenseSplit } from "./types";
 import { CATEGORIES } from "./types";
 
 export interface TripMeta {
@@ -39,6 +39,8 @@ export interface TripAnalysis {
   naiveTransactionCount: number;
   biggestExpense: { id: string; title: string; amount: Paise } | null;
   invalidExpenseIds: string[];
+  /** Each expense's split, as used for the numbers above (so the screens need not split again). */
+  splits: Map<string, ExpenseSplit>;
 }
 
 /** Engine context for a trip: its start instant in the trip's time zone. */
@@ -119,6 +121,7 @@ export function analyseTrip(
     naiveTransactionCount: pairs.size,
     biggestExpense: biggest ? { id: biggest.id, title: biggest.title, amount: biggest.amount } : null,
     invalidExpenseIds: expenses.filter((e) => splits.get(e.id)?.error).map((e) => e.id),
+    splits,
   };
 }
 
