@@ -17,6 +17,8 @@ export interface ScanSuggestion {
   date: string | null; // YYYY-MM-DD as printed
   time: string | null; // HH:MM, 24-hour
   currency: string | null; // ISO code if printed
+  /** Line items as printed (name, line amount in paise), for "split by item". May be empty. */
+  items: { name: string; amount: number }[];
 }
 
 export const scanInput = z.object({
@@ -36,6 +38,7 @@ const raw = z.object({
   category: z.string().max(20).default("other"),
   date: z.string().max(20).default(""),
   time: z.string().max(10).default(""),
+  items: z.array(z.object({ name: z.string().max(80).default(""), amount: z.string().max(40).default("") })).max(60).default([]),
 });
 
 const PROMPT =
@@ -46,6 +49,7 @@ const PROMPT =
   "- category: one of stay, food, transport, activities, shopping, other.\n" +
   "- date: the bill date as YYYY-MM-DD if printed, else ''. Indian bills usually print DD/MM/YYYY.\n" +
   "- time: the bill time as HH:MM 24-hour if printed, else ''.\n" +
+  "- items: every line item, in the order printed: name (short, as printed) and amount = that line's printed amount (the amount column, i.e. quantity x price), copied exactly as printed, digits and decimal point only. Do not include tax, GST, service charge, discounts, round-off, subtotals or totals as items. Do not calculate anything. Empty list if there are no line items.\n" +
   "Set isBill to false if the photo is not a bill or is unreadable.";
 
 const SCHEMA = {
@@ -58,8 +62,12 @@ const SCHEMA = {
     category: { type: "STRING", enum: [...CATEGORIES] },
     date: { type: "STRING" },
     time: { type: "STRING" },
+    items: {
+      type: "ARRAY",
+      items: { type: "OBJECT", properties: { name: { type: "STRING" }, amount: { type: "STRING" } }, required: ["name", "amount"] },
+    },
   },
-  required: ["isBill", "title", "total", "currency", "category", "date", "time"],
+  required: ["isBill", "title", "total", "currency", "category", "date", "time", "items"],
 };
 
 const unavailable = () =>
@@ -74,7 +82,7 @@ export async function scanBill(image: string, mime: string): Promise<ScanSuggest
       const p = raw.safeParse(x);
       return p.success ? p.data : null;
     },
-    { deadlineMs: 15000, temperature: 0 },
+    { deadlineMs: 20000, temperature: 0 },
   );
   if (!out) throw unavailable();
   if (!out.isBill) throw new ApiError(422, "not_a_bill", "That doesn't look like a bill. Try a clearer photo, or enter it by hand.");
@@ -89,5 +97,10 @@ export async function scanBill(image: string, mime: string): Promise<ScanSuggest
     date,
     time,
     currency: /^[A-Z]{3}$/.test(out.currency.trim().toUpperCase()) ? out.currency.trim().toUpperCase() : null,
+    // Amounts read by the same parser as typed ones; unreadable lines are left out.
+    items: out.items
+      .map((i) => ({ name: i.name.trim().slice(0, 40), amount: parseAmountToPaise(i.amount) }))
+      .filter((i): i is { name: string; amount: number } => Boolean(i.name) && i.amount !== null)
+      .slice(0, 40),
   };
 }

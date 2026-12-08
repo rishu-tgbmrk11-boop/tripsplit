@@ -616,6 +616,65 @@ async function main() {
     return `rate suggested ${suggested || "(none, service unreachable)"}; at 92.73, $45 = ₹4,172.85, split ₹2,086.43 / ₹2,086.42; row shows "Paid $45.00 at 92.73"`;
   });
 
+  await check("Bonus: split a bill by item; tax and service shared in proportion to what each person had", async () => {
+    await asha.tab("Route");
+    await asha.page.getByRole("button", { name: "Expense", exact: true }).click();
+    const d = asha.dialog;
+    await d.getByLabel("Amount", { exact: true }).fill("330");
+    await d.getByLabel("Title", { exact: true }).fill("Dinner by item");
+    await d.getByRole("button", { name: "By item", exact: true }).click();
+    await d.getByLabel("Item 1 name").fill("Thali");
+    await d.getByLabel("Item 1 price").fill("200");
+    await d.getByRole("button", { name: "Add item" }).click();
+    await d.getByLabel("Item 2 name").fill("Beer");
+    await d.getByLabel("Item 2 price").fill("100");
+    const beer = d.getByRole("group", { name: "Who had item 2" });
+    await beer.getByRole("button", { name: "Asha", exact: true }).click();
+    await beer.getByRole("button", { name: "Bala", exact: true }).click();
+    await until("tax line", async () => /tax & service ₹30 shared in proportion/.test(await d.innerText()));
+    const pv = (await preview(asha)).replace(/\s+/g, " ");
+    // Items ₹300 on a ₹330 bill: Asha and Bala had a third of the thali each, Chirag a third and the beer.
+    assert(/Asha.*₹73\.34/.test(pv) && /Bala ₹73\.34/.test(pv) && /Chirag ₹183\.32/.test(pv), `preview ${pv}`);
+    await asha.shot("asha-by-item");
+    await d.getByRole("button", { name: /^Add ₹330/ }).click();
+    await asha.waitDialogGone();
+    await asha.tab("Expenses");
+    await asha.page.locator("main button", { hasText: "Dinner by item" }).first().waitFor();
+    return "₹330 bill, items ₹300 (thali for all three, beer for Chirag): Asha ₹73.34, Bala ₹73.34, Chirag ₹183.32; saved";
+  });
+
+  await check("Bonus: say (or type) an expense and the form fills itself", async () => {
+    await asha.tab("Route");
+    await asha.page.getByRole("button", { name: "Expense", exact: true }).click();
+    const d = asha.dialog;
+    await d.getByRole("button", { name: "Say it", exact: true }).click();
+    await d.getByLabel("Say or type the expense").fill("Chirag paid 450 for chai and samosa split with Bala");
+    await d.getByRole("button", { name: "Fill in", exact: true }).click();
+    assert((await d.getByLabel("Amount", { exact: true }).inputValue()) === "450", "amount");
+    assert((await d.getByLabel("Title", { exact: true }).inputValue()) === "Chai and samosa", "title");
+    const pv = (await preview(asha)).replace(/\s+/g, " ");
+    assert(/Bala ₹225/.test(pv) && /Chirag.*₹225/.test(pv) && !/Asha/.test(pv), `preview ${pv}`);
+    await asha.shot("asha-voice");
+    await d.getByRole("button", { name: /^Add ₹450/ }).click();
+    await asha.waitDialogGone();
+    return `"Chirag paid 450 for chai and samosa split with Bala" → ₹450, "Chai and samosa", paid by Chirag, Bala ₹225 / Chirag ₹225`;
+  });
+
+  await check("Bonus: a shareable trip recap image is made on the phone", async () => {
+    await asha.tab("Balances");
+    await asha.page.getByRole("button", { name: /Share the trip recap/ }).click();
+    const img = asha.page.getByRole("img", { name: /Recap of/ });
+    await img.waitFor();
+    const size = await img.evaluate(async (el: HTMLImageElement) => {
+      await el.decode();
+      return `${el.naturalWidth}x${el.naturalHeight}`;
+    });
+    assert(size === "1080x1920", `size ${size}`);
+    await asha.shot("asha-recap");
+    await asha.page.keyboard.press("Escape");
+    return `recap image ${size}`;
+  });
+
   // The installed app with no network (needs a production build: the dev server has no service worker).
   const off = await newPhone(browser, "offline");
   await check("Installable app: manifest and icons; a trip opened once opens again with no network, and changes made offline sync later", async () => {

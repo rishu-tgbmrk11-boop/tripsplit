@@ -1,12 +1,13 @@
 "use client";
-import { ArrowRight, Check, Copy, FileSpreadsheet, Lock, LockOpen, MessageCircle, QrCode, Smartphone, Sparkles, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Copy, FileSpreadsheet, ImageIcon, Lock, LockOpen, MessageCircle, QrCode, Share2, Smartphone, Sparkles, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { CATEGORIES } from "@/lib/engine";
 import { CATEGORY_LABEL } from "@/lib/labels";
-import { formatDateTime, formatPlainDate } from "@/lib/time";
+import { daysBetween, formatDateTime, formatPlainDate } from "@/lib/time";
+import { drawRecap, shareOrDownload } from "@/lib/client/recap";
 import { clientId } from "@/lib/client/api";
 import { downloadTripCsv } from "@/lib/client/download";
 import { Avatar, Button, Card, cx, SectionTitle, Sheet } from "../ui";
@@ -342,6 +343,7 @@ function Analysis() {
   return (
     <>
       <SectionTitle>{t.closed ? "Final trip analysis" : "Trip analysis so far"}</SectionTitle>
+      <RecapButton />
       <div className="grid grid-cols-3 gap-2">
         <Card className="p-3">
           <p className="text-[11px] text-zinc-500">Total</p>
@@ -448,6 +450,96 @@ function Analysis() {
           Biggest single expense: <b className="text-zinc-700">{a.biggestExpense.title}</b> at {t.money(a.biggestExpense.amount)}.
         </p>
       )}
+    </>
+  );
+}
+
+/** "Share trip recap": a story-sized image of the trip, made on the phone, for WhatsApp or Instagram. */
+function RecapButton() {
+  const t = useT();
+  const a = t.analysis;
+  const [img, setImg] = useState<{ blob: Blob; url: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => {
+    if (img) URL.revokeObjectURL(img.url);
+  }, [img]);
+
+  async function make() {
+    setBusy(true);
+    try {
+      const trip = t.s.trip;
+      const days = daysBetween(trip.startDate, trip.endDate) + 1;
+      const top = [...a.byCategory].sort((x, y) => y.total - x.total)[0];
+      const n = a.settlements.length;
+      const blob = await drawRecap({
+        tripName: trip.name,
+        dates: `${formatPlainDate(trip.startDate)} – ${formatPlainDate(trip.endDate)}`,
+        stops: t.s.stops.map((x) => x.name),
+        total: t.money(a.total),
+        facts: `${days} day${days === 1 ? "" : "s"} · ${a.expenseCount} expense${a.expenseCount === 1 ? "" : "s"} · ${t.s.members.length} people`,
+        people: a.people
+          .filter((p) => p.consumed > 0)
+          .sort((x, y) => y.consumed - x.consumed)
+          .map((p) => ({ name: t.name(p.memberId), amount: p.consumed, label: t.money(p.consumed) })),
+        topCategory: top && a.total > 0 ? `${CATEGORY_LABEL[top.category]} · ${Math.round((top.total * 100) / a.total)}% of the money` : null,
+        biggest: a.biggestExpense ? `${a.biggestExpense.title} · ${t.money(a.biggestExpense.amount)}` : null,
+        settled:
+          n === 0
+            ? "Everyone is settled up"
+            : `${n} payment${n === 1 ? "" : "s"} settle everything${a.naiveTransactionCount > n ? ` (not ${a.naiveTransactionCount})` : ""}`,
+        final: t.closed,
+        site: window.location.host,
+      });
+      setImg({ blob, url: URL.createObjectURL(blob) });
+    } catch {
+      toast.error("Couldn't make the recap image on this phone.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fileName = `${t.s.trip.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "trip"}-recap.png`;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={make}
+        disabled={busy}
+        className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-800 px-4 py-3 text-left text-white shadow-md shadow-brand-600/20 disabled:opacity-80"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+          <ImageIcon className="size-5" />
+        </span>
+        <span className="flex-1">
+          <span className="block text-sm font-semibold">{busy ? "Making your recap…" : "Share the trip recap"}</span>
+          <span className="block text-xs text-white/75">A story-sized card for WhatsApp or Instagram</span>
+        </span>
+        <Share2 className="size-4 opacity-80" />
+      </button>
+      <Sheet
+        open={Boolean(img)}
+        onClose={() => setImg(null)}
+        title="Trip recap"
+        footer={
+          img && (
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={async () => {
+                const r = await shareOrDownload(img.blob, fileName, `${t.s.trip.name}: ${t.money(a.total)} together, split fairly with TripSplit`);
+                if (r === "downloaded") toast.success("Recap image saved. Share it from your photos.");
+              }}
+            >
+              <Share2 className="size-4" /> Share
+            </Button>
+          )
+        }
+      >
+        {img && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={img.url} alt={`Recap of ${t.s.trip.name}`} className="mx-auto w-full max-w-[300px] rounded-2xl shadow-lg ring-1 ring-zinc-200" />
+        )}
+      </Sheet>
     </>
   );
 }

@@ -20,7 +20,8 @@ Shows a multi-stop trip, a late joiner, expenses and the final settlement, using
 - **Do:** open the **People** tab. "Neha joined on Day 4 at 10:30 through the invite link; the app recorded the time."
 - **Do:** go to **Expenses**. Point at "Neha not charged (joined later)" on the Day 2 dinner, and the scooter rental split 4 ways.
 - **Do:** tap **+ Expense**, type 1800, "Amber Fort tickets", set the date to Day 2. Show the **Who pays what** preview: Aman, Riya, Karan ₹600 each, "Neha isn't charged: hadn't joined yet", and the admin-only **Include** button. Close without saving (or save it).
-- **Optional (10 s), if you have a bill photo on the phone:** tap **Scan a bill to fill this in** instead of typing; title, total, date and stop fill in from the photo.
+- **Optional (15 s), if you have a bill photo on the phone:** tap **Scan a bill** instead of typing; title, total, date and stop fill in, and the bill's items are listed under **By item**. Untick Riya on the drinks: "the GST is shared in proportion to what each person had."
+- **Optional (10 s):** tap **Say it** and say "Riya paid 900 for lassi and kachori split with Karan". The form fills itself; you check it and tap Add.
 - **Optional (10 s):** in a new expense, switch the currency from ₹ to **$ USD**, type 45: today's rate fills in and it shows "= ₹4,172.85" (or whatever today's rate gives). Everyone splits the rupee amount.
 
 ### 1:05 to 1:20 · Two phones, same trip
@@ -36,7 +37,7 @@ Shows a multi-stop trip, a late joiner, expenses and the final settlement, using
 - **Say:** "Only Neha or Aman can mark this payment; nobody else in the group can, not even the admin."
 
 ### 1:50 to 2:00 · Wrap up
-- **Do (5 s):** tap **Download as a spreadsheet (CSV)** under the analysis.
+- **Do (5 s):** tap **Share the trip recap** under the analysis: a story-sized card with the route, the total and who spent what, ready for WhatsApp. (Or **Download as a spreadsheet (CSV)**.)
 - **Say:** "Money is integer paise in deterministic code, every Section 5 edge case is tested against the live site by a script that drives four phones at once, edits from two phones never overwrite each other, and you can install it and use it with no network. Code and README are on GitHub."
 
 ---

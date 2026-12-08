@@ -1,5 +1,5 @@
 "use client";
-import { Minus, Plus, ScanLine, Trash, UserCheck } from "lucide-react";
+import { Mic, Minus, Plus, ScanLine, Trash, UserCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ExpenseDTO } from "@/lib/dto";
@@ -14,11 +14,13 @@ import {
   parseRate,
   paiseToInput,
   rateToInput,
+  splitByItems,
   type Category,
   type EngineExpense,
   type SplitType,
 } from "@/lib/engine";
 import { suggestRate } from "@/lib/client/fx";
+import { parseSpokenExpense } from "@/lib/voice";
 import { CATEGORY_LABEL, guessCategory } from "@/lib/labels";
 import { utcToWall, wallToUtcIso } from "@/lib/time";
 import { toEngineMember } from "@/lib/to-engine";
@@ -36,6 +38,33 @@ interface ScanSuggestion {
   date: string | null;
   time: string | null;
   currency: string | null;
+  items?: { name: string; amount: number }[];
+}
+
+/** One line of a bill in "split by item": its price as typed, and who had it. */
+interface ItemRow {
+  key: string;
+  name: string;
+  amount: string;
+  people: string[];
+}
+
+// The browser's speech recognition (Chrome, Edge, Safari, Android). Typed loosely: it isn't in
+// TypeScript's DOM types yet.
+interface Recognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+function speechRecognition(): (new () => Recognition) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 const REASON: Record<string, string> = {
@@ -82,6 +111,15 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
     setWhenTouched(true);
   };
   const [splitType, setSplitType] = useState<SplitType>(base.splitType ?? "equal");
+  // "By item" is worked out here and saved as exact amounts, so every phone and the server
+  // check it the same way as any exact split.
+  const [byItem, setByItem] = useState(false);
+  const [items, setItems] = useState<ItemRow[]>([]);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceText, setVoiceText] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<{ text: string; warn: boolean } | null>(null);
+  const recRef = useRef<Recognition | null>(null);
   const [everyone, setEveryone] = useState((base.participantMode ?? "all") === "all");
   const [picked, setPicked] = useState<string[]>(base.participants?.length ? base.participants : members.map((m) => m.id));
   const [exact, setExact] = useState<Record<string, string>>(
@@ -133,6 +171,11 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       if (s.amount) setAmount(paiseToInput(s.amount));
       if (s.currency && isCurrency(s.currency)) changeCurrency(s.currency);
       if (s.title) setTitle(s.title);
+      const found = (s.items ?? []).filter((i) => i.amount > 0);
+      if (found.length >= 2) {
+        setItems(found.map((i) => ({ key: clientId(), name: i.name, amount: paiseToInput(i.amount), people: eligible })));
+        setByItem(true);
+      }
       if (s.category) {
         setCategory(s.category);
         setCatTouched(true);
@@ -155,7 +198,9 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         parts.length
           ? { text: parts.join(" "), warn: true }
           : {
-              text: `Filled in from the bill: ${formatMoney(s.amount!, billCur)}${billCur !== tripCur ? ` (in ${billCur}; check the rate below)` : ""}${whenText}. Check it and pick who shares it.`,
+              text: `Filled in from the bill: ${formatMoney(s.amount!, billCur)}${billCur !== tripCur ? ` (in ${billCur}; check the rate below)` : ""}${whenText}. ${
+                found.length >= 2 ? `Found ${found.length} items: tap who had what below.` : "Check it and pick who shares it."
+              }`,
               warn: false,
             },
       );
@@ -209,6 +254,10 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       .filter(([, v]) => v !== 0),
   );
   const exactSum = Object.values(exactPaise).reduce((a, b) => a + Math.max(0, b), 0);
+  const order = [...members].sort((a, b) => a.order - b.order).map((m) => m.id);
+  const parsedItems = items.map((i) => ({ name: i.name.trim() || "Item", amount: parseAmountToPaise(i.amount) ?? 0, people: i.people }));
+  const itemsTotal = parsedItems.reduce((a, i) => a + i.amount, 0);
+  const itemSplit = byItem && paise ? splitByItems(paise, parsedItems, order) : null;
 
   const draft: EngineExpense = {
     id: expense?.id ?? "draft",
@@ -217,14 +266,17 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
     category,
     occurredAt,
     paidBy,
-    splitType,
-    participantMode: splitType === "equal" ? (everyone ? "all" : "some") : "some",
-    participants: splitType === "equal" && !everyone ? picked : [],
-    exactShares: splitType === "exact" ? exactPaise : null,
-    shareWeights: splitType === "shares" ? Object.fromEntries(Object.entries(weights).filter(([, w]) => w > 0)) : null,
+    splitType: byItem ? "exact" : splitType,
+    participantMode: !byItem && splitType === "equal" ? (everyone ? "all" : "some") : "some",
+    participants: !byItem && splitType === "equal" && !everyone ? picked : [],
+    exactShares: byItem ? (itemSplit && !itemSplit.error ? itemSplit.shares : {}) : splitType === "exact" ? exactPaise : null,
+    shareWeights: !byItem && splitType === "shares" ? Object.fromEntries(Object.entries(weights).filter(([, w]) => w > 0)) : null,
     includeOverride: override,
   };
-  const preview = paise ? computeSplit(draft, members.map(toEngineMember), t.engineCtx) : null;
+  const engineMembers = members.map(toEngineMember);
+  const preview = paise && !(byItem && itemSplit?.error) ? computeSplit(draft, engineMembers, t.engineCtx) : null;
+  // Who was on the trip at this expense's time: the default "who had it" for a new bill item.
+  const eligible = [...computeSplit({ ...draft, amount: 100 * members.length, splitType: "equal", participantMode: "all", participants: [], exactShares: null, shareWeights: null }, engineMembers, t.engineCtx).shares.keys()];
 
   async function save() {
     setErr(null);
@@ -232,9 +284,10 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
     if (foreign && !rateMicro) return setErr(`Enter the exchange rate: how many ${tripCur} you paid for 1 ${cur}.`);
     if (!paise) return setErr("That converts to less than the smallest amount. Check the rate.");
     if (!title.trim()) return setErr("Add a short title, like “Dinner at Chokhi Dhani”.");
-    if (splitType === "exact" && Object.values(exactPaise).some((v) => v < 0)) return setErr("One of the amounts isn't a valid number.");
-    if (splitType === "exact" && exactSum !== paise) return setErr(`The amounts add up to ${t.money(exactSum)}, but the expense is ${t.money(paise)}.`);
-    if (splitType === "equal" && !everyone && picked.length === 0) return setErr("Pick at least one person.");
+    if (byItem && itemSplit?.error) return setErr(itemSplit.error);
+    if (!byItem && splitType === "exact" && Object.values(exactPaise).some((v) => v < 0)) return setErr("One of the amounts isn't a valid number.");
+    if (!byItem && splitType === "exact" && exactSum !== paise) return setErr(`The amounts add up to ${t.money(exactSum)}, but the expense is ${t.money(paise)}.`);
+    if (!byItem && splitType === "equal" && !everyone && picked.length === 0) return setErr("Pick at least one person.");
     if (preview?.error) return setErr(preview.error === "No one to split among." ? "Nobody in this split was on the trip at that time." : preview.error);
     const fields = {
       title: title.trim(),
@@ -244,7 +297,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       // that recorded join and leave times).
       ...(expense || whenTouched ? { occurredAt } : {}),
       paidBy,
-      splitType,
+      splitType: draft.splitType,
       participantMode: draft.participantMode,
       participants: draft.participants,
       exactShares: draft.exactShares,
@@ -252,7 +305,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       includeOverride: override,
       isPlanned,
       stopId,
-      notes: notes.trim() || null,
+      notes: (byItem ? [notes.trim(), itemNote()].filter(Boolean).join(" · ") : notes.trim()).slice(0, 500) || null,
       fx: foreign && typed && rateMicro ? { currency: cur, amount: typed, rateMicro } : null,
     };
     setBusy("save");
@@ -268,6 +321,88 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
       // A conflict reloads the latest data; close so the user reopens the fresh version.
     }
   }
+
+  /** "By item: Paneer ₹400 (Aman, Riya) · Beer ₹600 (Aman) · tax & service ₹120", kept in the notes. */
+  function itemNote() {
+    const lines = parsedItems.map((i) => `${i.name} ${formatMoney(i.amount, cur)} (${i.people.map((p) => t.name(p)).join(", ")})`);
+    const diff = (typed ?? 0) - itemsTotal;
+    if (diff > 0) lines.push(`tax & service ${formatMoney(diff, cur)}`);
+    if (diff < 0) lines.push(`discount ${formatMoney(-diff, cur)}`);
+    return `By item: ${lines.join(" · ")}`;
+  }
+
+  /** Fill the form from a sentence like "paid 600 for chai, split with Riya and Karan". */
+  function applyVoice(text: string) {
+    const r = parseSpokenExpense(text, members.map((m) => ({ id: m.id, name: m.name })), t.me.id);
+    if (!r.amount && !r.title) {
+      setVoiceNote({ text: "Didn't catch that. Try: “paid 600 for chai, split with Riya and Karan”.", warn: true });
+      return;
+    }
+    if (r.amount) setAmount(paiseToInput(r.amount));
+    if (r.title) {
+      setTitle(r.title);
+      setCatTouched(false);
+    }
+    if (r.paidBy) setPaidBy(r.paidBy);
+    if (r.participants) {
+      setByItem(false);
+      setSplitType("equal");
+      if (r.participants === "all") setEveryone(true);
+      else {
+        setEveryone(false);
+        setPicked(r.participants);
+      }
+    }
+    const who = r.participants === "all" ? "everyone" : r.participants ? r.participants.map((p) => (p === t.me.id ? "you" : t.name(p))).join(", ") : null;
+    setVoiceNote({
+      text: [
+        r.amount ? t.money(r.amount) : "no amount heard: type it",
+        r.title,
+        `paid by ${r.paidBy && r.paidBy !== t.me.id ? t.name(r.paidBy) : "you"}`,
+        who ? `split: ${who}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") + ". Check it, then tap Add.",
+      warn: !r.amount,
+    });
+  }
+
+  function listen() {
+    const SR = speechRecognition();
+    if (!SR) return;
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    let heard = "";
+    rec.onresult = (e) => {
+      heard = Array.from(e.results)
+        .map((r) => r[0]?.transcript ?? "")
+        .join(" ")
+        .trim();
+      setVoiceText(heard);
+    };
+    rec.onerror = (e) =>
+      setVoiceNote({
+        text: e.error === "not-allowed" || e.error === "service-not-allowed" ? "The microphone is blocked. Type it in the box instead." : "Didn't hear anything. Tap the mic and try again, or type it.",
+        warn: true,
+      });
+    rec.onend = () => {
+      setListening(false);
+      recRef.current = null;
+      if (heard) applyVoice(heard);
+    };
+    recRef.current = rec;
+    setVoiceNote(null);
+    setVoiceText("");
+    setListening(true);
+    rec.start();
+  }
+  useEffect(() => () => recRef.current?.stop(), []);
 
   async function remove() {
     if (!expense) return;
@@ -325,6 +460,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         {!expense && !readOnly && (
           <div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} aria-label="Photo of the bill" />
+            <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -337,11 +473,60 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
                 </>
               ) : (
                 <>
-                  <ScanLine className="size-4" /> Scan a bill to fill this in
+                  <ScanLine className="size-4" /> Scan a bill
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !voiceOpen;
+                setVoiceOpen(next);
+                if (next && speechRecognition()) listen();
+              }}
+              className={cx(
+                "flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed py-2.5 text-sm font-semibold",
+                voiceOpen ? "border-brand-400 bg-brand-100 text-brand-800" : "border-brand-200 bg-brand-50/70 text-brand-700 active:bg-brand-100",
+              )}
+            >
+              <Mic className="size-4" /> Say it
+            </button>
+            </div>
             {scanNote && <p className={cx("mt-1.5 text-xs", scanNote.warn ? "text-amber-700" : "text-zinc-600")}>{scanNote.text}</p>}
+            {voiceOpen && (
+              <div className="mt-2 space-y-2 rounded-2xl bg-white p-3 ring-1 ring-brand-100">
+                <div className="flex items-start gap-2">
+                  {speechRecognition() && (
+                    <button
+                      type="button"
+                      onClick={listen}
+                      aria-label={listening ? "Stop listening" : "Speak the expense"}
+                      className={cx(
+                        "flex size-11 shrink-0 items-center justify-center rounded-full text-white",
+                        listening ? "animate-pulse bg-rose-500" : "bg-brand-600",
+                      )}
+                    >
+                      <Mic className="size-5" />
+                    </button>
+                  )}
+                  <textarea
+                    className={inputCls + " min-h-11 flex-1 resize-none py-2 text-sm"}
+                    rows={2}
+                    value={voiceText}
+                    onChange={(e) => setVoiceText(e.target.value)}
+                    placeholder={listening ? "Listening…" : "“Paid 600 for chai, split with Riya and Karan”"}
+                    aria-label="Say or type the expense"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-zinc-500">English or Hinglish: “Riya ne dinner ke 2400 diye sab ke liye”.</p>
+                  <button type="button" className="shrink-0 rounded-xl bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700" onClick={() => applyVoice(voiceText)} disabled={!voiceText.trim()}>
+                    Fill in
+                  </button>
+                </div>
+                {voiceNote && <p className={cx("text-xs", voiceNote.warn ? "text-amber-700" : "text-emerald-700")} aria-live="polite">{voiceNote.text}</p>}
+              </div>
+            )}
           </div>
         )}
         <div className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-brand-500">
@@ -450,21 +635,113 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">Split</span>
-          <div className="grid grid-cols-3 rounded-xl bg-zinc-200/60 p-1 text-sm font-medium" role="group" aria-label="Split type">
+          <div className="grid grid-cols-4 rounded-xl bg-zinc-200/60 p-1 text-sm font-medium" role="group" aria-label="Split type">
             {(["equal", "exact", "shares"] as SplitType[]).map((st) => (
               <button
                 type="button"
                 key={st}
-                onClick={() => setSplitType(st)}
-                className={cx("rounded-lg py-1.5", splitType === st ? "bg-white shadow-sm" : "text-zinc-600")}
+                onClick={() => {
+                  setSplitType(st);
+                  setByItem(false);
+                }}
+                className={cx("rounded-lg py-1.5", !byItem && splitType === st ? "bg-white shadow-sm" : "text-zinc-600")}
               >
-                {st === "equal" ? "Equally" : st === "exact" ? "Exact amounts" : "By shares"}
+                {st === "equal" ? "Equally" : st === "exact" ? "Exact" : "Shares"}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setByItem(true);
+                if (items.length === 0) setItems([{ key: clientId(), name: "", amount: "", people: eligible }]);
+              }}
+              className={cx("rounded-lg py-1.5", byItem ? "bg-white shadow-sm" : "text-zinc-600")}
+            >
+              By item
+            </button>
           </div>
         </div>
 
-        {splitType === "equal" && (
+        {byItem && (
+          <div className="space-y-2" role="region" aria-label="Bill items">
+            {items.map((it, idx) => (
+              <div key={it.key} className="rounded-2xl bg-white p-2.5 ring-1 ring-zinc-200">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                  <input
+                    className={inputCls + " h-9 text-sm"}
+                    value={it.name}
+                    placeholder={`Item ${idx + 1}`}
+                    maxLength={40}
+                    onChange={(e) => setItems(items.map((x) => (x.key === it.key ? { ...x, name: e.target.value } : x)))}
+                    aria-label={`Item ${idx + 1} name`}
+                  />
+                  </div>
+                  <div className="w-24 shrink-0">
+                  <input
+                    className={inputCls + " h-9 text-right text-sm tabular"}
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={it.amount}
+                    onChange={(e) => setItems(items.map((x) => (x.key === it.key ? { ...x, amount: e.target.value.replace(/[^\d.,]/g, "") } : x)))}
+                    aria-label={`Item ${idx + 1} price`}
+                  />
+                  </div>
+                  <button type="button" className="p-1 text-zinc-400" onClick={() => setItems(items.filter((x) => x.key !== it.key))} aria-label={`Remove item ${idx + 1}`}>
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Who had item ${idx + 1}`}>
+                  {sortedMembers.map((m) => {
+                    const on = it.people.includes(m.id);
+                    return (
+                      <button
+                        type="button"
+                        key={m.id}
+                        onClick={() => setItems(items.map((x) => (x.key === it.key ? { ...x, people: on ? x.people.filter((p) => p !== m.id) : [...x.people, m.id] } : x)))}
+                        className={cx("rounded-full px-2.5 py-1 text-xs font-medium ring-1", on ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-zinc-500 ring-zinc-200")}
+                        aria-pressed={on}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50"
+                onClick={() => setItems([...items, { key: clientId(), name: "", amount: "", people: eligible }])}
+              >
+                <Plus className="size-3.5" /> Add item
+              </button>
+              {!typed && itemsTotal > 0 && (
+                <button type="button" className="text-xs font-semibold text-brand-600" onClick={() => setAmount(paiseToInput(itemsTotal))}>
+                  Use {formatMoney(itemsTotal, cur)} as the bill total
+                </button>
+              )}
+            </div>
+            {typed && itemsTotal > 0 ? (
+              <p className="text-xs text-zinc-500">
+                Items {formatMoney(itemsTotal, cur)}
+                {typed > itemsTotal
+                  ? ` · tax & service ${formatMoney(typed - itemsTotal, cur)} shared in proportion to what each person had`
+                  : typed < itemsTotal
+                    ? ` · discount ${formatMoney(itemsTotal - typed, cur)} shared in proportion`
+                    : " · matches the bill total"}
+                .
+              </p>
+            ) : null}
+            {typed && itemsTotal > 0 && (typed > itemsTotal * 1.5 || typed < itemsTotal * 0.5) ? (
+              <p className="text-xs text-amber-700">The items and the bill total are far apart. Check for a missing item or a typo.</p>
+            ) : null}
+            {itemSplit?.error && <p className="text-xs text-rose-600">{itemSplit.error}</p>}
+          </div>
+        )}
+
+        {!byItem && splitType === "equal" && (
           <div className="space-y-2">
             <Toggle
               checked={everyone}
@@ -487,7 +764,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
           </div>
         )}
 
-        {splitType === "exact" && (
+        {!byItem && splitType === "exact" && (
           <div className="space-y-2">
             {sortedMembers.map((m) => (
               <div key={m.id} className="flex items-center gap-3">
@@ -524,7 +801,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
           </div>
         )}
 
-        {splitType === "shares" && (
+        {!byItem && splitType === "shares" && (
           <div className="space-y-2">
             {sortedMembers.map((m) => (
               <div key={m.id} className="flex items-center gap-3">
