@@ -155,7 +155,7 @@ export function computeSplit(expense: EngineExpense, members: EngineMember[], ct
     }
     if (shares.size === 0) return { shares, excluded, overridden, error: "No one to split among." };
     if (sum !== expense.amount) {
-      return { shares, excluded, overridden, error: `Exact amounts add up to ${sum} but the expense is ${expense.amount}.` };
+      return { shares, excluded, overridden, error: `The amounts add up to ${(sum / 100).toFixed(2)}, but the expense is ${(expense.amount / 100).toFixed(2)}.` };
     }
     return { shares, excluded, overridden, error: null };
   }

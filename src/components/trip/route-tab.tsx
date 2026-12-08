@@ -7,7 +7,7 @@ import type { LegDTO, StopDTO, TravelMode } from "@/lib/dto";
 import { TRAVEL_MODES } from "@/lib/dto";
 import { MODE_CO2_KG_PER_KM, MODE_LABEL, MODE_SPEED } from "@/lib/labels";
 import { formatDateTime, formatDuration, utcToWall, wallToUtcIso } from "@/lib/time";
-import { clientId } from "@/lib/client/api";
+import { ClientError, clientId } from "@/lib/client/api";
 import { ROAD_MODES, roadMinutes, useRoadInfo, type RoadInfo } from "@/lib/client/road";
 import { PlaceInput, type PlaceValue } from "../place-input";
 import { Button, Card, cx, Field, inputCls, Sheet } from "../ui";
@@ -150,7 +150,7 @@ export function RouteTab() {
                         e.stopPropagation();
                         setGuideStop(stop);
                       }}
-                      className="mt-2 inline-flex items-center gap-1 rounded-full bg-saffron-50 px-2.5 py-1 text-[11px] font-semibold text-saffron-600 hover:bg-saffron-100"
+                      className="hit-area mt-2 inline-flex items-center gap-1 rounded-full bg-saffron-50 px-3 py-1.5 text-[11px] font-semibold text-saffron-600 hover:bg-saffron-100"
                     >
                       <Sparkles className="size-3.5" /> Places & local food
                     </button>
@@ -163,7 +163,7 @@ export function RouteTab() {
                   <div className="flex flex-1 items-center gap-2 py-2">
                     <button
                       onClick={() => !t.closed && setLegSheet({ from: stop, to: next, leg })}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 ring-1 ring-zinc-200 hover:ring-brand-300"
+                      className="hit-area inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-semibold text-zinc-700 ring-1 ring-zinc-200 hover:ring-brand-300"
                       aria-label={`Travel mode from ${stop.name} to ${next.name}`}
                     >
                       <Icon className="size-4 text-brand-600" /> {MODE_LABEL[mode]}
@@ -173,11 +173,14 @@ export function RouteTab() {
                         ~{Math.round(est.km)} km{est.byRoad ? " by road" : ""} · {formatDuration(est.minutes)}
                       </span>
                     )}
+                    {est && est.km > 3000 && mode !== "flight" && (
+                      <span className="text-[11px] font-medium text-amber-700">Very far: is the stop in the right place?</span>
+                    )}
                     {!t.closed && (
                       <button
                         onClick={() => setStopSheet({ mode: "add", after: stop.id })}
                         aria-label={`Add a stop between ${stop.name} and ${next.name}`}
-                        className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-brand-600 hover:bg-brand-50"
+                        className="hit-area ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-[11px] font-semibold text-brand-600 hover:bg-brand-50"
                       >
                         <Plus className="size-3.5" /> Stop
                       </button>
@@ -288,8 +291,11 @@ function StopSheet({ state, onClose }: { state: { mode: "add"; after: string | n
         );
       }
       onClose();
-    } catch {
+    } catch (e) {
       setBusy(null);
+      // Someone else changed this stop first: the latest version is loaded, so close the form
+      // rather than leave the rejected draft on screen.
+      if (e instanceof ClientError && e.status === 409) onClose();
     }
   }
 

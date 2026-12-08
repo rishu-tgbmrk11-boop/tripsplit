@@ -655,6 +655,53 @@ describe("closing the trip", () => {
     await op(t.tripId, t.admin.token, { op: "trip.reopen" });
     await op(t.tripId, t.admin.token, equalExpense(uid("e"), "Late", 1000, t.admin.id, new Date().toISOString()));
   });
+
+  it("nobody new can join a closed trip, but someone already on it can still claim their name", async () => {
+    const t = await startedTrip();
+    const { result } = await op(t.tripId, t.admin.token, { op: "member.add", name: "Riya" });
+    const riya = (result as { memberId: string }).memberId;
+    await op(t.tripId, t.admin.token, { op: "trip.close" });
+    await expectApiError(joinTrip(t.code, { name: "Stranger" }), 409, /closed/);
+    const claimed = await joinTrip(t.code, { claimMemberId: riya });
+    expect(claimed.memberId).toBe(riya);
+  });
+});
+
+describe("guards against gaming the split", () => {
+  it("a member can leave now or later, but only an admin can backdate their exit", async () => {
+    const t = await startedTrip();
+    const { result } = await op(t.tripId, t.admin.token, { op: "member.add", name: "Karan" });
+    const claimed = await joinTrip(t.code, { claimMemberId: (result as { memberId: string }).memberId });
+    const karan = { id: claimed.memberId, token: claimed.token };
+    const lunch = uid("e");
+    await op(t.tripId, t.admin.token, equalExpense(lunch, "Lunch", 200000, t.admin.id, dayAt(t.start, 1)));
+    // Karan tries to say he left before the lunch he ate: refused, and his share stays.
+    await expectApiError(op(t.tripId, karan.token, { op: "member.update", memberId: karan.id, leftAt: dayAt(t.start, 1, "08:00") }), 403, /admin/);
+    expect(shareOf(await snap(t.tripId, t.admin.token), lunch).get(karan.id)).toBe(100000);
+    // Leaving later is his own call.
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    await op(t.tripId, karan.token, { op: "member.update", memberId: karan.id, leftAt: tomorrow });
+    // An admin can record that he really left earlier.
+    await op(t.tripId, t.admin.token, { op: "member.update", memberId: karan.id, leftAt: dayAt(t.start, 1, "08:00") });
+    expect(shareOf(await snap(t.tripId, t.admin.token), lunch).get(karan.id) ?? 0).toBe(0);
+  });
+
+  it("expense dates must be near the trip: bookings up to a year ahead are fine, years later are not", async () => {
+    const t = await startedTrip();
+    await expectApiError(op(t.tripId, t.admin.token, equalExpense(uid("e"), "Typo", 1000, t.admin.id, "2030-01-01T06:30:00.000Z")), 400, /after the trip ends/);
+    await op(t.tripId, t.admin.token, equalExpense(uid("e"), "Train tickets booked early", 1000, t.admin.id, dayAt(t.start, -60)));
+  });
+
+  it("split errors are shown in rupees, not paise", async () => {
+    const t = await startedTrip();
+    const s = await snap(t.tripId, t.admin.token);
+    const split = computeSplit(
+      { id: "x", title: "x", amount: 10000, category: "food", occurredAt: new Date().toISOString(), paidBy: t.admin.id, splitType: "exact", participantMode: "some", participants: [], exactShares: { [t.admin.id]: 5000 }, shareWeights: null, includeOverride: [] },
+      s.members.map(toEngineMember),
+      tripContext(s.trip),
+    );
+    expect(split.error).toBe("The amounts add up to 50.00, but the expense is 100.00.");
+  });
 });
 
 describe("PS Section 9 sample scenario (demo trip)", () => {

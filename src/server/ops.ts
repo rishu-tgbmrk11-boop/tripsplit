@@ -12,7 +12,7 @@ import {
   type EngineMember,
 } from "@/lib/engine";
 import { MODE_LABEL } from "@/lib/labels";
-import { formatDateTime, wallToUtcIso } from "@/lib/time";
+import { addDays, formatDateTime, wallToUtcIso } from "@/lib/time";
 import { createSession, newId, newInviteCode, requireMember, type Caller } from "./auth";
 import { db, type Tx } from "./db";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
@@ -277,6 +277,12 @@ async function memberUpdate(ctx: Ctx, input: Op<"member.update">) {
 
   const joinedAt = input.joinedAt !== undefined ? input.joinedAt : target.joinedAt;
   const leftAt = input.leftNow ? new Date().toISOString() : input.leftAt !== undefined ? input.leftAt : target.leftAt;
+  // Members can say "I'm leaving now / later", never "I left last Tuesday": a past exit time
+  // would take them out of expenses they were part of and move their share onto everyone else.
+  // Backdating is for a trip admin (5 minutes' grace for a slow phone clock or a slow tap).
+  if (!isAdmin && leftAt !== target.leftAt && leftAt && new Date(leftAt).getTime() < Date.now() - 5 * 60_000) {
+    throw forbidden("You can set when you leave from now on. To record that you left earlier, ask a trip admin.");
+  }
   const datesChanged = joinedAt !== target.joinedAt || leftAt !== target.leftAt;
   if (datesChanged) {
     assertOpen(ctx);
@@ -588,6 +594,11 @@ async function buildExpense(ctx: Ctx, id: string, f: ExpenseFields, previousOver
   const members = await ctx.members();
   const byId = new Map(members.map((m) => [m.id, m]));
   if (!byId.has(f.paidBy)) throw badRequest("The person who paid is not on this trip.");
+  const at = new Date(f.occurredAt).getTime();
+  const latest = new Date(wallToUtcIso(addDays(ctx.trip.endDate, 31), ctx.trip.timezone)).getTime();
+  const earliest = new Date(wallToUtcIso(addDays(ctx.trip.startDate, -366), ctx.trip.timezone)).getTime();
+  if (at >= latest) throw badRequest(`That date is long after the trip ends (${ctx.trip.endDate}). Check the date, or change the trip's dates first.`);
+  if (at < earliest) throw badRequest("That date is more than a year before the trip starts. Check the date.");
   if (f.fx) {
     // The phone converts and shows the result before saving; the server checks the same
     // integer arithmetic, so the split always uses exactly the amount the payer confirmed.
@@ -733,7 +744,7 @@ async function expenseUpdate(ctx: Ctx, input: Op<"expense.update">) {
   if (!row) throw notFound("This expense was deleted by someone else.");
   if (row.version !== input.version) {
     throw conflict(
-      `${await memberName(ctx, row.updatedBy)} changed “${row.title}” while you were editing. Your edit was not saved, so nothing was lost; the latest version is loaded now.`,
+      `${await memberName(ctx, row.updatedBy)} changed “${row.title}” while you were editing. Your edit was not saved, so nothing of theirs was overwritten. Load their version, then make your change again.`,
     );
   }
   const e = await buildExpense(ctx, input.expenseId, input, row.includeOverride ?? []);

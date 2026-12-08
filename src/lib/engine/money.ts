@@ -60,6 +60,8 @@ const formatterCache = new Map<string, Intl.NumberFormat>();
 
 /** Display money, e.g. formatMoney(120050, "INR") -> "₹1,200.50" (Indian digit grouping). */
 export function formatMoney(paise: Paise, currency: string = "INR", opts: { compact?: boolean; signed?: boolean } = {}): string {
+  // "₹4.9K" reads well; "₹50.5" for ₹50.50 does not, so small amounts are written out in full.
+  if (opts.compact && Math.abs(paise) < 100_000) opts = { ...opts, compact: false };
   const showDecimals = paise % 100 !== 0;
   const key = `${currency}|${showDecimals}|${opts.compact ? 1 : 0}`;
   let f = formatterCache.get(key);

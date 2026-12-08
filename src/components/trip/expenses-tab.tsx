@@ -51,7 +51,7 @@ export function ExpensesTab() {
         <Card className="p-3.5">
           <p className="text-xs text-zinc-500">Trip total</p>
           <p className="text-xl font-bold tabular">{t.money(t.analysis.total)}</p>
-          <p className="text-[11px] text-zinc-500">{t.analysis.expenseCount} expenses</p>
+          <p className="text-[11px] text-zinc-500">{t.analysis.expenseCount} expense{t.analysis.expenseCount === 1 ? "" : "s"}</p>
         </Card>
         <Card className="p-3.5">
           <p className="text-xs text-zinc-500">Your share</p>
@@ -128,7 +128,13 @@ export function ExpensesTab() {
                       )}
                       {excluded.length > 0 && (
                         <span className="block truncate text-[11px] text-amber-700">
-                          {excluded.map((x) => t.name(x.memberId)).join(", ")} not charged ({excluded[0].reason === "not_joined_yet" ? "joined later" : "had left"})
+                          {[
+                            [excluded.filter((x) => x.reason === "not_joined_yet"), "joined later"] as const,
+                            [excluded.filter((x) => x.reason !== "not_joined_yet"), "had left"] as const,
+                          ]
+                            .filter(([who]) => who.length)
+                            .map(([who, why]) => `${who.map((x) => t.name(x.memberId)).join(", ")} not charged (${why})`)
+                            .join(" · ")}
                         </span>
                       )}
                       {split?.error && <span className="block text-[11px] text-rose-600">Not counted: {split.error}</span>}

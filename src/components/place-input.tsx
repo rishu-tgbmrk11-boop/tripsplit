@@ -144,7 +144,18 @@ export function PlaceInput({
           });
         }}
         onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        onBlur={() => {
+          // Typed "Patna" and moved on without tapping the suggestion: use the top suggestion with
+          // exactly that name, so the stop still gets a map pin, distance and travel time. (A tap
+          // on a different suggestion still wins: it comes after this.)
+          const typedName = value.name.trim().toLowerCase();
+          const exact = value.lat == null && typedName ? items.find((i) => i.name.toLowerCase() === typedName) : undefined;
+          if (exact) {
+            typed.current = false;
+            onChange({ name: exact.name, lat: exact.lat, lon: exact.lon, placeDetail: exact.placeDetail });
+          }
+          window.setTimeout(() => setOpen(false), 150);
+        }}
       />
       {open && items.length > 0 && (
         <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-zinc-200">

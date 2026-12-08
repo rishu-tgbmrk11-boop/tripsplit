@@ -95,3 +95,8 @@ Short notes on the choices that shaped TripSplit, why they were made, and what t
 ## 22. Place search ranks cities first, without a map bias
 - **Decision:** Photon is asked for 15 results with no location bias, then cities, towns, states and countries come first, Indian places first among equals.
 - **Why:** with a bias towards the middle of India, typing "Udaipur" offered only villages and districts in Madhya Pradesh, so road times were nonsense. The browser test caught it on the live map.
+
+## 23. Rules that stop one person shifting costs onto the others
+- **Decision:** after an outside audit of the live site: (1) a member may set their own exit only from now on; backdating it needs an admin (5 minutes' grace for a slow phone clock). (2) A closed trip takes no new members; someone already listed can still claim their name to see the final settlement and pay. (3) An expense's date must be within a year before the trip starts and a month after it ends. (4) Split errors are written in rupees, not paise.
+- **Why:** the engine charges people only while they are on the trip, which is the point of the app, but it means the exit time decides who pays. A member who could set it to yesterday could step out of the hotel bill after the fact. The date bounds catch typos that would otherwise create a "Day 1124" that skews the day-by-day chart.
+- **Kept open on purpose:** any member can still edit any expense, because the PS treats two people editing at once as a normal case; every change is versioned, in the activity feed and undoable.

@@ -279,7 +279,7 @@ async function main() {
       await p.page.waitForURL(/\/t\//);
       await p.page.getByRole("banner").getByText("Live", { exact: true }).waitFor();
     }
-    await until("Aman's screen to show Riya and Karan as joined", async () => !/Not joined yet/.test(await aman.mainText()));
+    await until("Aman's screen to show Riya and Karan as joined", async () => !/Invite not opened/.test(await aman.mainText()));
     await aman.page.getByRole("banner").getByText("Live", { exact: true }).waitFor();
     return `Riya and Karan claimed their names; Aman's People tab updated without a refresh; all three show "Live"`;
   });

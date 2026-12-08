@@ -162,7 +162,7 @@ function TripScreen({ id }: { id: string }) {
   const totalDays = daysBetween(s.trip.startDate, s.trip.endDate) + 1;
   const dayNo = daysBetween(s.trip.startDate, today) + 1;
   const when =
-    ctx.closed ? "Closed" : dayNo < 1 ? `Starts in ${1 - dayNo} day${1 - dayNo === 1 ? "" : "s"}` : dayNo > totalDays ? "Trip over" : `Day ${dayNo} of ${totalDays}`;
+    ctx.closed ? "Closed" : dayNo < 1 ? `Starts in ${1 - dayNo} day${1 - dayNo === 1 ? "" : "s"}` : dayNo > totalDays ? "Ended · not closed yet" : `Day ${dayNo} of ${totalDays}`;
   const demo = Boolean(session?.isDemo);
   const switchable = s.members.filter((m) => session?.tokens[m.id]);
   const myNet = ctx.analysis.people.find((p) => p.memberId === ctx.me.id)?.net ?? 0;
@@ -179,7 +179,12 @@ function TripScreen({ id }: { id: string }) {
               <h1 className="truncate text-lg font-bold leading-tight">{s.trip.name}</h1>
               <p className="text-xs text-zinc-500">
                 {formatPlainDate(s.trip.startDate)} – {formatPlainDate(s.trip.endDate)} · <span className={cx(ctx.closed ? "text-rose-600" : "text-brand-600", "font-medium")}>{when}</span>
-                {live && (
+                {offline ? (
+                  <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-[11px] font-medium text-zinc-500" title="No connection; changes are saved on this phone">
+                    <span className="inline-flex size-1.5 rounded-full bg-zinc-400" />
+                    Offline
+                  </span>
+                ) : live && (
                   <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-[11px] font-medium text-emerald-700" title="Changes from other phones appear instantly">
                     <span className="relative flex size-1.5">
                       <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -232,6 +237,24 @@ function TripScreen({ id }: { id: string }) {
             )
           )}
         </header>
+
+        {!ctx.closed && ctx.isAdmin && dayNo > totalDays && tab !== "settle" && (
+          <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl bg-saffron-50 px-4 py-3 text-sm text-saffron-600 ring-1 ring-saffron-100">
+            <Lock className="size-4 shrink-0" />
+            <span className="flex-1">
+              The trip ended on {formatPlainDate(s.trip.endDate)}. Close it to lock the numbers and show everyone the final settlement.
+            </span>
+            <button
+              className="shrink-0 rounded-xl bg-saffron-500 px-3 py-2 text-xs font-semibold text-white"
+              onClick={() => {
+                setTab("settle");
+                window.setTimeout(() => document.getElementById("close-trip")?.scrollIntoView({ behavior: "smooth", block: "center" }), 350);
+              }}
+            >
+              Close & settle up
+            </button>
+          </div>
+        )}
 
         {ctx.closed && (
           <div className="mx-4 mt-3 flex items-start gap-2 rounded-2xl bg-brand-900 px-4 py-3 text-sm text-white">

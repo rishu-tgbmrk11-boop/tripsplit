@@ -138,7 +138,10 @@ The next three are aimed at what actually goes wrong on Indian group trips: bill
 - **Expense filters:** all, involving me, fixed costs; expenses grouped by trip day with a "Day X of Y" header.
 - **Category guessed from the title.**
 - **Safe retries** (idempotent adds, automatic reload on 409 conflicts).
-- **Close and reopen** the trip.
+- **Close and reopen** the trip, with a "Close & settle up" nudge for the admin once the last day has passed.
+- **Guards against gaming the split.** A member can say they're leaving now or later, but only an admin can backdate an exit (otherwise someone could "leave" before the hotel bill and push their share onto the others). Nobody new can join a closed trip. An expense date must fall between a year before the trip and a month after it, so a typo like 2062 is caught; an expense added after the trip ends defaults to its last day.
+- **Honest connection status:** the header shows **Live** only while changes are really arriving, and **Offline** otherwise; after a dropped connection the phone polls every 3 s and reconnects within 10 s.
+- **No framing by other sites** (`frame-ancestors 'self'`, `X-Frame-Options`), so a page can't wrap TripSplit and trick someone into tapping "Mark paid".
 
 ## Tech stack
 

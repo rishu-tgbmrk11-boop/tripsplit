@@ -71,9 +71,12 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   // Category follows the title ("dinner" -> Food) until the user picks one.
   const category: Category = catTouched ? pickedCategory : (guessCategory(title) ?? pickedCategory);
   const [paidBy, setPaidBy] = useState(base.paidBy ?? t.me.id);
-  const [when, setWhenState] = useState(base.occurredAt ? utcToWall(base.occurredAt, t.tz) : nowWall);
+  const tripEnd = t.s.trip.endDate;
+  const afterTrip = !base.occurredAt && nowWall.slice(0, 10) > tripEnd;
+  const [when, setWhenState] = useState(base.occurredAt ? utcToWall(base.occurredAt, t.tz) : afterTrip ? `${tripEnd}T${nowWall.slice(11, 16)}` : nowWall);
   // A new expense whose time was left alone happens "now": the server stamps the exact second.
-  const [whenTouched, setWhenTouched] = useState(Boolean(base.occurredAt));
+  // After the trip has ended, it defaults to the last day instead, so it lands inside the trip.
+  const [whenTouched, setWhenTouched] = useState(Boolean(base.occurredAt) || afterTrip);
   const setWhen = (v: string) => {
     setWhenState(v);
     setWhenTouched(true);
@@ -96,6 +99,10 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
   const [notes, setNotes] = useState(base.notes ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const errRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (err) errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [err]);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; warn: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -410,7 +417,7 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         <div>
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">Paid by</span>
           <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Paid by">
-            {sortedMembers.map((m) => (
+            {[...sortedMembers].sort((a, b) => Number(b.id === t.me.id) - Number(a.id === t.me.id)).map((m) => (
               <Chip key={m.id} active={paidBy === m.id} onClick={() => setPaidBy(m.id)}>
                 {m.name}
                 {m.id === t.me.id ? " (you)" : ""}
@@ -419,9 +426,15 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3">
           <Field label="When">
             <input type="datetime-local" className={inputCls + " text-sm"} value={when} onChange={(e) => setWhen(e.target.value)} aria-label="When" />
+            {when && when.slice(0, 10) > tripEnd && (
+              <p className="mt-1 text-[11px] text-amber-700">That&apos;s after the trip ends ({tripEnd}). Check the date.</p>
+            )}
+            {when && when.slice(0, 10) < t.s.trip.startDate && (
+              <p className="mt-1 text-[11px] text-zinc-500">Before the trip starts: fine for things booked in advance.</p>
+            )}
           </Field>
           <Field label="Where">
             <select className={inputCls + " text-sm"} value={stopId ?? ""} onChange={(e) => setStopId(e.target.value || null)} aria-label="Where">
@@ -575,7 +588,11 @@ function ExpenseForm({ expense, preset, onClose }: { expense: ExpenseDTO | null;
         <Field label="Notes">
           <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" maxLength={500} />
         </Field>
-        {err && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
+        {err && (
+          <p ref={errRef} role="alert" className="scroll-mb-24 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {err}
+          </p>
+        )}
         {expense?.updatedBy && <p className="text-[11px] text-zinc-400">Last changed by {t.name(expense.updatedBy)}</p>}
       </fieldset>
     </Sheet>

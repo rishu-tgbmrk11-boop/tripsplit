@@ -78,3 +78,10 @@ body {
 
 /* Leaflet container should sit under sheets. */
 .leaflet-container { z-index: 0; font-family: inherit; }
+
+/* Small chips keep their look but get a finger-sized (44 px+) touch area. */
+.hit-area { position: relative; }
+.hit-area::after { content: ""; position: absolute; inset: -8px -4px; }
+
+/* Map zoom buttons: 36 px instead of Leaflet's 30 px. */
+.leaflet-touch .leaflet-bar a { width: 36px; height: 36px; line-height: 36px; }

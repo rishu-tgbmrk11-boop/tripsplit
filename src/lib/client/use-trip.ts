@@ -51,6 +51,10 @@ export function useTrip(tripId: string) {
   const [offline, setOffline] = useState(false);
   const [live, setLive] = useState(false);
   const liveRef = useRef(false);
+  const offlineRef = useRef(false);
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
   const lastPoll = useRef(0);
   const revRef = useRef<number | null>(null);
   const sessionRef = useRef<TripSession | null>(null);
@@ -189,7 +193,9 @@ export function useTrip(tripId: string) {
     const tick = () => {
       if (outboxRef.current.length) void flush();
       if (document.visibilityState !== "visible") return;
-      if (liveRef.current && Date.now() - lastPoll.current < LIVE_POLL_MS) return;
+      // While the live connection is up, polling is a slow safety net; after a failed request
+      // (offline flag set), poll every tick until a request gets through again.
+      if (liveRef.current && !offlineRef.current && Date.now() - lastPoll.current < LIVE_POLL_MS) return;
       lastPoll.current = Date.now();
       refresh();
     };
@@ -254,8 +260,8 @@ export function useTrip(tripId: string) {
         mark(false);
       }
       // The server ends each stream after a few minutes: reconnect straight away. After errors,
-      // back off (1 s, 2 s, 4 s ... 30 s) while the 3-second polling keeps the screen current.
-      if (!stopped) retry = setTimeout(connect, fails ? Math.min(30_000, 500 * 2 ** Math.min(fails, 6)) : 200);
+      // back off (1 s, 2 s, 4 s ... 10 s) while the 3-second polling keeps the screen current.
+      if (!stopped) retry = setTimeout(connect, fails ? Math.min(10_000, 500 * 2 ** Math.min(fails, 6)) : 200);
     };
     const onChange = () => {
       if (document.visibilityState === "visible" && navigator.onLine) {

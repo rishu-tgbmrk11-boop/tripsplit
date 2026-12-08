@@ -96,8 +96,8 @@ export async function joinTrip(code: string, body: unknown) {
   const input = joinInput.parse(body);
   const sql = db();
   return sql.begin(async (tx) => {
-    const [trip] = await tx<{ id: string; startDate: string; timezone: string }[]>`
-      select id, start_date::text as "startDate", timezone from trips where invite_code = ${normaliseCode(code)} for update`;
+    const [trip] = await tx<{ id: string; startDate: string; timezone: string; status: string }[]>`
+      select id, start_date::text as "startDate", timezone, status from trips where invite_code = ${normaliseCode(code)} for update`;
     if (!trip) throw notFound("This invite link or code isn't valid. It may have been reset by the trip admin.");
     let memberId: string;
     let name: string;
@@ -114,6 +114,9 @@ export async function joinTrip(code: string, body: unknown) {
       if (members.some((m) => m.name.toLowerCase() === input.name.toLowerCase())) {
         throw conflict(`There's already someone called ${input.name} on this trip. If that's you, pick your name from the list; otherwise add an initial (e.g. ${input.name} K).`);
       }
+      // Someone already on the trip may still claim their name (to see the final settlement and
+      // pay), but nobody new joins a closed trip: the settlement is final.
+      if (trip.status === "closed") throw conflict("This trip is closed, so nobody new can join. Ask a trip admin to reopen it.");
       if (members.length >= 30) throw badRequest("This trip is full (30 people max).");
       memberId = newId();
       name = input.name;

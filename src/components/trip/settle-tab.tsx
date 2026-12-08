@@ -56,7 +56,7 @@ export function SettleTab() {
           a.settlements.length > 0 && (
             <button
               onClick={() => navigator.clipboard?.writeText(summaryText()).then(() => toast.success("Settlement copied. Paste it in your group chat."), () => {})}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600"
+              className="hit-area inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50"
             >
               <Copy className="size-3.5" /> Copy for WhatsApp
             </button>
@@ -176,7 +176,7 @@ export function SettleTab() {
               <LockOpen className="size-4" /> Reopen the trip
             </Button>
           ) : (
-            <Button variant="primary" size="lg" className="w-full" onClick={() => setConfirmClose(true)}>
+            <Button id="close-trip" variant="primary" size="lg" className="w-full scroll-mb-28" onClick={() => setConfirmClose(true)}>
               <Lock className="size-4" /> Close the trip & finalise
             </Button>
           )}
@@ -338,7 +338,6 @@ function Analysis() {
   const days = a.byDay.map((d) => ({ label: d.day >= 1 ? `D${d.day}` : "Pre", date: d.date, ...Object.fromEntries(CATEGORIES.map((c) => [c, d.byCategory[c]])) }));
   const usedCats = CATEGORIES.filter((c) => a.byDay.some((d) => d.byCategory[c] > 0));
   const days1 = a.byDay.filter((d) => d.day >= 1).length || 1;
-  const perPerson = a.people.filter((p) => p.consumed > 0);
 
   return (
     <>
@@ -353,8 +352,8 @@ function Analysis() {
           <p className="text-base font-bold tabular">{t.money(Math.round(a.total / days1))}</p>
         </Card>
         <Card className="p-3">
-          <p className="text-[11px] text-zinc-500">Per person</p>
-          <p className="text-base font-bold tabular">{t.money(Math.round(a.total / Math.max(1, perPerson.length)))}</p>
+          <p className="text-[11px] text-zinc-500">Avg per person</p>
+          <p className="text-base font-bold tabular">{t.money(Math.round(a.total / Math.max(1, a.people.length)))}</p>
         </Card>
       </div>
 
@@ -365,7 +364,7 @@ function Analysis() {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={people} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="#eee" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+              <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} interval={0} tickFormatter={(n: string) => String(n).split(" ")[0].slice(0, 9)} />
               <YAxis tickFormatter={tick} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={52} />
               <Tooltip formatter={(v) => t.money(Number(v))} cursor={{ fill: "#f4f4f5" }} />
               <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />

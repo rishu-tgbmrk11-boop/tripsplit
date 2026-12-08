@@ -53,7 +53,7 @@ export function PeopleTab() {
                     {m.id === t.me.id && <span className="font-normal text-zinc-400"> (you)</span>}
                   </span>
                   {m.role === "admin" && <Pill tone="brand">Admin</Pill>}
-                  {!m.claimed && <Pill>Not joined yet</Pill>}
+                  {!m.claimed && <Pill>Invite not opened</Pill>}
                 </span>
                 <span className="block truncate text-xs text-zinc-500">
                   {m.joinedAt ? `Joined ${formatDateTime(m.joinedAt, t.tz)}` : "On the trip from the start"}
@@ -216,7 +216,7 @@ function MemberSheet({ member, onClose }: { member: MemberDTO; onClose: () => vo
 
         {ledger.length > 0 && (
           <details className="rounded-2xl bg-white ring-1 ring-zinc-200" open={!canEdit}>
-            <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold">Why this balance? ({ledger.length} expenses)</summary>
+            <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold">Why this balance? ({ledger.length} expense{ledger.length === 1 ? "" : "s"})</summary>
             <ul className="divide-y divide-zinc-100 px-3 pb-2">
               {ledger.map((l) => (
                 <li key={l.expenseId} className="flex items-start justify-between gap-2 py-1.5 text-xs">
