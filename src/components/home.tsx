@@ -14,7 +14,7 @@ import {
   CarFront,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { TravelMode } from "@/lib/dto";
 import { TRAVEL_MODES } from "@/lib/dto";
@@ -43,6 +43,18 @@ export function Home() {
   const [demoLoading, setDemoLoading] = useState(false);
   const [code, setCode] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const createRef = useRef<HTMLDivElement>(null);
+  // Bring the new-trip form into view as soon as it opens, with its first field ready to type in.
+  useEffect(() => {
+    if (!showCreate) return;
+    const id = requestAnimationFrame(() => {
+      const el = createRef.current;
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [showCreate]);
 
   useEffect(() => setTrips(listSessions()), []);
 
@@ -109,7 +121,11 @@ export function Home() {
         </p>
       </section>
 
-      {showCreate && <CreateTrip />}
+      {showCreate && (
+        <div ref={createRef} className="scroll-mt-4">
+          <CreateTrip />
+        </div>
+      )}
 
       <Card className="mt-6 p-4">
         <p className="text-sm font-semibold text-zinc-800">Got a join code?</p>
