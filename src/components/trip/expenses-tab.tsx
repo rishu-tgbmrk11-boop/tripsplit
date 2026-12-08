@@ -109,7 +109,7 @@ export function ExpensesTab() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate font-medium">{e.title}</span>
+                        <span className="line-clamp-2 font-medium leading-snug">{e.title}</span>
                         {e.isPlanned && <Pill tone="brand">Fixed</Pill>}
                       </span>
                       {e.pending && (

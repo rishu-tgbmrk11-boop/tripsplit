@@ -246,7 +246,7 @@ function TripScreen({ id }: { id: string }) {
           </div>
         )}
 
-        <main className="px-4">
+        <main key={tab} className="animate-rise px-4">
           {tab === "route" && <RouteTab />}
           {tab === "expenses" && <ExpensesTab />}
           {tab === "people" && <PeopleTab />}
