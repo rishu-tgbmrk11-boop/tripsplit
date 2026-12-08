@@ -7,7 +7,7 @@ TripSplit is a mobile-first web app for group trips. Everyone in the group opens
 - **Live app:** https://tripsplit-gilt.vercel.app
 - **Code:** https://github.com/rishu-tgbmrk11-boop/tripsplit
 - **Pre-filled demo:** open the live app and tap **Open the Rajasthan demo trip**. It builds a private copy of the PS Section 9 scenario in a second or two, and the header lets you switch between Aman, Riya, Karan and Neha to see the trip from each person's phone.
-- **Demo video (87 s):** [docs/demo/tripsplit-demo.mp4](docs/demo/tripsplit-demo.mp4), two phones side by side on the live site: route and live mode change, the late joiner, a dollar expense, Neha's "Why this balance?", closing the trip and settling up. Recorded by `scripts/record-demo.ts`.
+- **Demo video (2:15, subtitled):** [docs/demo/tripsplit-demo-v2.mp4](docs/demo/tripsplit-demo-v2.mp4), one phone on the live site: the multi-stop route and AI guide, adding an expense by voice, splitting a bill by item, the late joiner Neha and "Why this balance?", closing the trip, paying by UPI and the recap card. Recorded by `scripts/record-demo-v2.ts` (`CAPTIONS=1`). An earlier 87 s cut with two phones side by side (live sync, a dollar expense) is in [docs/demo/tripsplit-demo.mp4](docs/demo/tripsplit-demo.mp4).
 - Built solo for GDG IIT Patna x Hack2Skill (7 to 8 Dec 2026).
 
 | Home | Route | Late joiner preview | Expenses |

@@ -4,9 +4,11 @@
  * The phone sits in a 1920 × 1080 frame with the section's name beside it.
  *
  *   npx tsx scripts/record-demo-v2.ts [url]        (needs Chrome and ffmpeg on this machine)
+ *   CAPTIONS=1 npx tsx scripts/record-demo-v2.ts   (the voiceover lines as on-screen subtitles)
  *
  * Writes test-results/demo-v2/tripsplit-demo-v2.mp4 and tripsplit-demo-v2-cues.md (when each
- * section starts, with its lines, for the voiceover). Works on a fresh private demo copy; the
+ * section starts, with its lines, for the voiceover). With CAPTIONS=1 it writes
+ * test-results/demo-v2-captioned/tripsplit-demo-v2-captioned.mp4 and a matching .srt instead. Works on a fresh private demo copy; the
  * only changes saved are closing that copy and one payment in it.
  */
 import { execFileSync } from "node:child_process";
@@ -15,7 +17,9 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const BASE = (process.argv[2] ?? "https://tripsplit-gilt.vercel.app").replace(/\/$/, "");
-const OUT = path.resolve("test-results/demo-v2");
+const CAPTIONS = process.env.CAPTIONS === "1";
+const NAME = CAPTIONS ? "tripsplit-demo-v2-captioned" : "tripsplit-demo-v2";
+const OUT = path.resolve(CAPTIONS ? "test-results/demo-v2-captioned" : "test-results/demo-v2");
 const CHROME = process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const FFMPEG =
   process.env.FFMPEG_PATH ??
@@ -32,6 +36,22 @@ const section = (title: string, caption: string, sub: string, lines: string) => 
   console.log(`[${now().toFixed(1)}s] ${title}`);
 };
 const pause = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
+// Subtitles: each line shows from its call until the next one.
+const caps: { t: number; text: string }[] = [];
+const cap = (text: string) => caps.push({ t: now(), text });
+/** Breaks text into lines of at most `width` characters. */
+const wrap = (text: string, width: number) => {
+  const lines: string[] = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if (line && (line + " " + w).length > width) {
+      lines.push(line);
+      line = w;
+    } else line = line ? line + " " + w : w;
+  }
+  if (line) lines.push(line);
+  return lines.join("\n");
+};
 
 async function main() {
   rmSync(OUT, { recursive: true, force: true });
@@ -94,7 +114,10 @@ async function main() {
   await p.getByRole("button", { name: /Open the Rajasthan demo trip/ }).waitFor();
   t0 = Date.now(); // the video is trimmed to start here
   section("Hook", "Group trips, split fairly", "Rajasthan demo trip: you are Aman, the admin", "\"Every group trip ends the same way: one person does all the maths, someone joined late, and everyone argues about who owes what. I built TripSplit to fix that.\" Tap Open the Rajasthan demo trip (you are Aman, the admin).");
-  await pause(7);
+  cap("Every group trip ends the same way: one person does all the maths, and everyone argues about who owes what.");
+  await pause(6);
+  cap("TripSplit fixes that. Here is a Rajasthan trip for four friends, seen by Aman, the admin.");
+  await pause(1);
   await p.getByRole("button", { name: /Open the Rajasthan demo trip/ }).click();
   await p.waitForURL(/\/t\//);
   await p.locator("main").getByText("Jaipur").first().waitFor();
@@ -102,6 +125,7 @@ async function main() {
 
   // ---------------------------------------------------------------------------------------------
   section("The route", "Plan the route together", "Travel mode, distance, time and CO2 per leg; an AI guide at every stop", "\"The group plans a multi-stop route together. Each leg has its own travel mode, with real distance, time and CO2.\" Then Places & local food on Jaipur: \"And an AI guide, built on Gemini, suggests places and local food at every stop.\"");
+  cap("The group plans a multi-stop route together. Each leg has its own travel mode, distance, time and CO2.");
   await center("Jaipur");
   await pause(2.5);
   await center("Pushkar");
@@ -115,6 +139,7 @@ async function main() {
     .filter({ has: p.getByText("Jaipur", { exact: true }) })
     .filter({ has: p.getByRole("button", { name: "Places & local food" }) })
     .last();
+  cap("An AI guide, built on Gemini, suggests places to see and local food at every stop.");
   await jaipurCard.getByRole("button", { name: "Places & local food" }).click();
   await dialog.waitFor();
   // Wait for the guide to load (AI, or the built-in guide if Gemini is busy).
@@ -127,6 +152,7 @@ async function main() {
 
   // ---------------------------------------------------------------------------------------------
   section("Adding expenses the fast way", "Add expenses the fast way", "Say it out loud, or split a bill by item", "Tap + Expense, then Say it. \"Nobody wants to type on a trip. I just say it:\" \"Karan paid 450 for chai and samosa, split with Riya.\" \"It fills the amount, payer and split by itself. It even understands Hinglish.\" Then split by item: \"For restaurant bills, split by item: everyone pays for what they ordered, and the tax is shared fairly, exact to the paisa.\"");
+  cap("Nobody wants to type on a trip, so just say it.");
   await top();
   await pause(0.6);
   await p.getByRole("button", { name: "Expense", exact: true }).click();
@@ -137,6 +163,8 @@ async function main() {
   await typeSlow("Say or type the expense", "Karan paid 450 for chai and samosa, split with Riya", 55);
   await pause(0.8);
   await dialog.getByRole("button", { name: "Fill in", exact: true }).click();
+  cap("It fills in the amount, who paid and the split by itself. It understands Hinglish too.");
+
   await pause(3);
   await dialog.getByRole("region", { name: "Who pays what" }).evaluate((el) => el.scrollIntoView({ behavior: "smooth", block: "center" }));
   await pause(5);
@@ -146,6 +174,7 @@ async function main() {
   await p.getByRole("button", { name: "Expense", exact: true }).click();
   await dialog.waitFor();
   await pause(0.8);
+  cap("For restaurant bills, split by item: everyone pays only for what they had.");
   await typeSlow("Amount", "1760", 120);
   await typeSlow("Title", "Lunch at LMB", 60);
   await pause(0.5);
@@ -166,6 +195,7 @@ async function main() {
     }
   }
   await pause(1.5);
+  cap("Tax and service are shared in proportion, and it adds up exactly, to the paisa.");
   await dialog.getByRole("region", { name: "Who pays what" }).evaluate((el) => el.scrollIntoView({ behavior: "smooth", block: "center" }));
   await pause(6);
   await closeSheet();
@@ -173,10 +203,12 @@ async function main() {
 
   // ---------------------------------------------------------------------------------------------
   section("The late joiner", "Late joiners pay fairly", "Neha joined on Day 4: never charged for what came before", "Open People, then Expenses. \"Neha joined on Day 4. The app records when she joined, so she is never charged for dinners before that.\" Switch to Neha, Why this balance?: \"And she can see exactly why she owes what she owes. No arguments.\"");
+  cap("Neha joined on Day 4, and the app recorded exactly when.");
   await tab("People");
-  await pause(3);
+  await pause(3.5);
   await tab("Expenses");
   await pause(0.8);
+  cap("So she is never charged for the dinner from before she joined.");
   await center(/Neha not charged/);
   await pause(3);
   await actAs("Neha");
@@ -186,6 +218,7 @@ async function main() {
   await pause(1.2);
   const why = dialog.getByText(/Why this balance\?/);
   await why.scrollIntoViewIfNeeded();
+  cap("And she can see exactly why she owes what she owes. No arguments.");
   await why.click();
   await pause(6.5);
   await closeSheet();
@@ -193,6 +226,7 @@ async function main() {
 
   // ---------------------------------------------------------------------------------------------
   section("Settle up", "Settle up in one tap", "Fewest payments, UPI link and QR, a recap card to share", "Back to Aman, Balances, Close the trip. \"When the trip ends, TripSplit works out the fewest payments possible: three payments instead of seven.\" Neha taps Pay: UPI link and QR, Paid by UPI. \"One tap opens UPI, and her balance goes to zero on every phone, live.\" Then the trip recap: \"And everyone gets a trip recap card to share.\"");
+  cap("When the trip ends, the admin closes it.");
   await actAs("Aman");
   await tab("Balances");
   await pause(1.2);
@@ -204,12 +238,15 @@ async function main() {
   await dialog.waitFor({ state: "detached" });
   await top();
   await pause(1.5);
+  cap("TripSplit works out the fewest payments possible: 3 instead of 7.");
   await center(/payments? settles? everything/i).catch(() => {});
   await pause(5);
   await actAs("Neha");
   await pause(1);
   await p.locator("main li").getByRole("button", { name: "Pay", exact: true }).first().scrollIntoViewIfNeeded();
   await p.locator("main li").getByRole("button", { name: "Pay", exact: true }).first().click();
+  cap("Neha pays in one tap: a UPI link that opens her UPI app, or a QR code to scan.");
+
   await pause(2.5);
   await dialog.getByRole("button", { name: /QR to scan/ }).click();
   await pause(1);
@@ -218,10 +255,12 @@ async function main() {
   await dialog.getByRole("button", { name: "Paid by UPI" }).scrollIntoViewIfNeeded();
   await dialog.getByRole("button", { name: "Paid by UPI" }).click();
   await dialog.waitFor({ state: "detached" });
+  cap("Her payment is recorded, and every phone in the group sees it live.");
   await top();
-  await pause(3);
+  await pause(3.5);
   await p.getByRole("button", { name: /Share the trip recap/ }).scrollIntoViewIfNeeded();
   await pause(0.6);
+  cap("And everyone gets a trip recap card to share.");
   await p.getByRole("button", { name: /Share the trip recap/ }).click();
   await p.getByRole("img", { name: /Recap of/ }).waitFor();
   await pause(4.5);
@@ -230,7 +269,8 @@ async function main() {
   await closeSheet();
 
   // ---------------------------------------------------------------------------------------------
-  section("Close", "Plan. Spend. Settle.", "Works offline, syncs live, stress-tested with 600 expenses", "\"It works offline, syncs live across phones, and I stress-tested it with 600 expenses, 30 people and 30 phones editing at once. That's TripSplit: plan together, spend freely, settle in one tap. The link is in the description.\"");
+  section("Close", "Plan. Spend. Settle.", "The full analysis on every phone, and the route on a map", "\"It works offline, syncs live across phones, and I stress-tested it with 600 expenses, 30 people and 30 phones editing at once. That's TripSplit: plan together, spend freely, settle in one tap. The link is in the description.\"");
+  cap("The full analysis: who paid vs. who consumed, by category, and day by day.");
   await actAs("Aman");
   await tab("Balances");
   await pause(1);
@@ -242,8 +282,9 @@ async function main() {
   await pause(3);
   await top();
   await pause(1.5);
+  cap("Works offline, syncs live, stress-tested with 600 expenses and 30 phones at once. That's TripSplit.");
   await tab("Route");
-  await pause(5);
+  await pause(6.5);
   const end = now();
 
   const video = p.video();
@@ -268,6 +309,14 @@ async function main() {
     filters.push(`drawtext=fontfile='${font}':textfile='${textFile(`cap${i}.txt`, s.caption)}':fontcolor=white:fontsize=64:x=140:y=450:${on}`);
     filters.push(`drawtext=fontfile='${fontR}':textfile='${textFile(`sub${i}.txt`, s.sub)}':fontcolor=0xc7d2fe:fontsize=30:x=140:y=545:${on}`);
   });
+  if (CAPTIONS) {
+    caps.forEach((c, i) => {
+      const next = caps[i + 1]?.t ?? end;
+      filters.push(
+        `drawtext=fontfile='${fontR}':textfile='${textFile(`line${i}.txt`, wrap(c.text, 44))}':fontcolor=white:fontsize=38:line_spacing=12:x=140:y=650:box=1:boxcolor=0x000000@0.3:boxborderw=24:enable='between(t,${c.t.toFixed(2)},${next.toFixed(2)})'`,
+      );
+    });
+  }
   filters.push(`drawtext=fontfile='${font}':text='TripSplit':fontcolor=0xf7861b:fontsize=46:x=140:y=370`);
   filters.push(`drawtext=fontfile='${fontR}':text='tripsplit-gilt.vercel.app':fontcolor=0x9ca3af:fontsize=30:x=140:y=960`);
   const phoneH = 1000;
@@ -277,14 +326,26 @@ async function main() {
     `color=c=0x1e1b4b:s=1920x1080:r=30[bg]`,
     `[bg][ph]overlay=x=W-w-260:y=(H-h)/2:shortest=1,${filters.join(",")},format=yuv420p[v]`,
   ].join(";");
-  const mp4 = path.join(OUT, "tripsplit-demo-v2.mp4");
+  const mp4 = path.join(OUT, `${NAME}.mp4`);
   execFileSync(FFMPEG, ["-y", "-loglevel", "error", "-i", raw, "-filter_complex", graph, "-map", "[v]", "-t", end.toFixed(2), "-r", "30", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-movflags", "+faststart", "-an", mp4], {
     stdio: "inherit",
   });
 
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const srtTime = (t: number) => {
+    const ms = Math.round(t * 1000);
+    const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+    return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+  };
+  if (CAPTIONS) {
+    writeFileSync(
+      path.join(OUT, `${NAME}.srt`),
+      caps.map((c, i) => `${i + 1}\n${srtTime(c.t)} --> ${srtTime(caps[i + 1]?.t ?? end)}\n${wrap(c.text, 44)}\n`).join("\n"),
+      "utf8",
+    );
+  }
   writeFileSync(
-    path.join(OUT, "tripsplit-demo-v2-cues.md"),
+    path.join(OUT, `${NAME}-cues.md`),
     `# TripSplit demo v2: voiceover cues\n\nScreen only, no audio, ${mmss(end)} long. Each section starts at the time shown; the screen pauses on the key moments so the lines fit.\n\n` +
       sections.map((s, i) => `## ${mmss(s.t)} to ${mmss(sections[i + 1]?.t ?? end)} · ${s.title}\n\n${s.lines}\n`).join("\n"),
     "utf8",
