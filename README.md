@@ -1,6 +1,17 @@
-# TripSplit
+<div align="center">
 
-**Plan the route together, split the costs fairly, settle up in the fewest payments.**
+# 🧳 TripSplit
+
+**Plan the route together, split the costs fairly, settle up in the fewest payments**
+
+<a href="https://github.com/rishu-tgbmrk11-boop/tripsplit/actions/workflows/ci.yml"><img src="https://github.com/rishu-tgbmrk11-boop/tripsplit/actions/workflows/ci.yml/badge.svg" alt="CI status"/></a>
+<a href="https://tripsplit-gilt.vercel.app"><img src="https://img.shields.io/badge/live%20app-open-000000?style=flat-square&logo=vercel&logoColor=white" alt="live app: open"/></a>
+<img src="https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js: 16"/>
+<img src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript: strict"/>
+<img src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL: Neon"/>
+<img src="https://img.shields.io/badge/axe--core-0%20violations-22C55E?style=flat-square" alt="axe-core: 0 violations"/>
+
+</div>
 
 TripSplit is a mobile-first web app for group trips. Everyone in the group opens the same trip from an invite link, plans a multi-stop route with a travel mode for every journey, adds expenses as they happen, and always sees who owes whom. People can join late or leave early and are only charged for what happened while they were on the trip. At the end, the app shows a full cost analysis with charts and a settlement plan with the minimum number of payments, each one payable by UPI in two taps.
 
